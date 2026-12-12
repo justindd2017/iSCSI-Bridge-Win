@@ -1,3 +1,183 @@
-# iSCSI Bridge for Windows
+# iSCSI Targets Service
 
-Repository initialized for the Windows 0.1a baseline migration.
+A Windows 11 x64 service that exports physical SCSI/SAS devices over iSCSI, including LTO tape drives and medium changers. Uses native Windows SCSI pass-through rather than emulating a disk image.
+
+**Experimental — version 0.1a.** Intended for trusted storage networks and testing. Do not use for irreplaceable data without validating the complete workflow.
+
+## Download and install
+
+1. Download the installer from [release 0.1a](https://github.com/justindd2017/iSCSI-Bridge-Win/releases/tag/0.1a), or open [iSCSI Targets Windows builds](https://github.com/justindd2017/iSCSI-Bridge-Win/actions/workflows/iscsi-targets.yml).
+2. Select the most recent successful build for the main branch. Sign in to GitHub with repository access if required.
+3. Under **Artifacts**, download **IscsiTargets-Setup-x64**, extract the ZIP and run **IscsiTargets-Setup-x64.exe** as administrator.
+
+The installer is self-contained; Visual Studio, .NET SDK and Inno Setup are not required on the target computer. No GitHub Release is needed.
+
+The installer creates the automatic LocalSystem service **IscsiTargets** (display name **iSCSI Targets Service**), starts it, and adds the Start menu shortcut **iSCSI Targets Service → Configure and list targets**. Default installation directory: C:\Program Files\IscsiTargets.
+
+### Upgrade or uninstall
+
+1. Unmount LTFS volumes and stop all applications using exported devices.
+2. Disconnect the relevant iSCSI sessions and remove obsolete persistent/favorite target connections.
+3. Uninstall **iSCSI Targets Service** through Windows Settings → Apps → Installed apps. The current installer requires removal of the previous service before installing a newer build.
+4. Install the new artifact, then rediscover and reconnect the targets.
+
+Configuration and logs under C:\ProgramData\IscsiTargets are retained during normal uninstall. The installer does not revert Windows initiator registry settings.
+
+**Upgrading from 0.1.6 or earlier:** IQNs now include readable device identity, so old hash-only target connections must be rediscovered. SATA disks are no longer exported.
+
+## Supported devices
+
+| Device | Eligibility |
+| --- | --- |
+| SCSI/SAS tape drives | Supported transport |
+| SCSI/SAS medium changers | Supported transport |
+| SCSI/SAS disks | Only while offline on the target host |
+| SATA/ATA disks, including behind SAS/RAID | Excluded when reported as SATA/ATA |
+| USB, NVMe, iSCSI and RAID-only devices | Excluded |
+
+Devices whose bus type is unavailable or unknown may qualify through a confirmed SCSI/SAS adapter descriptor. Eligibility depends on what the Windows storage stack reports. Hardware and driver compatibility must still be tested.
+
+The service requires a read/write native Windows device handle with no sharing before acknowledging a successful normal iSCSI login. If the device is already in use or the driver refuses an exclusive open, login fails; there is no shared-open fallback. Discovery does not reserve hardware. The handle is retained throughout the session and released on logout or connection failure after any in-flight physical command returns.
+
+The service discovers devices automatically using SetupAPI and DOS device aliases, deduplicates by SCSI address when available, and publishes eligible targets. It does not offline disks automatically. Never bring an exported disk online on the target host while connected.
+
+## Connect to a target
+
+### Same computer (loopback)
+
+1. Open the Start menu management shortcut and select **1. List physical targets**.
+2. Open Windows **iSCSI Initiator** (iscsicpl.exe). Start the Microsoft iSCSI Initiator service if prompted.
+3. On the Discovery tab, add the portal 127.0.0.1, TCP port 3260.
+4. On the Targets tab, refresh, select the desired IQN and connect.
+5. Verify the device appears in Device Manager.
+
+The original physical device remains visible locally. **Do not mount or operate the physical tape and its iSCSI instance concurrently.** They are the same mechanism. For disks, keep the target-side physical disk offline.
+
+### Separate initiator computer
+
+Use the management shortcut, option **2**, to set the target computer's dedicated storage-network IP and the allowed initiator IP addresses. This restarts the service, so disconnect clients first. Create a Windows Firewall inbound TCP rule for port 3260 (or the configured port), scoped to the authorized initiator addresses. On the client, add the target host's IP as the discovery portal.
+
+The default bind address is loopback only. There is no CHAP or encryption; IP allowlisting is not authentication. Do not expose the service to the Internet or an untrusted network.
+
+### Target names and device identity
+
+Example IQN:
+
+    iqn.2026-12.local.iscsitargets:tape.quantum.ultrium-5.example0001.0123456789abcdef01234567
+
+The name includes device class, vendor, model, serial number (or cached VPD page 83 logical-unit identifier when serial is unavailable), and a 24-character path hash to distinguish duplicates. Missing identity fields are tolerated. Hardware reenumeration or changes in available metadata may change the IQN.
+
+SCSI INQUIRY and VPD responses are passed through unchanged. This preserves vendor-specific driver matching but means local and loopback tape instances can have identical descriptions and serials in LTFS. For reliable differentiation, use a separate initiator computer or software that can select a specific Windows tape device path. Do not disable the native device in Device Manager; the bridge needs it.
+
+## LTFS on Windows
+
+The Windows iSCSI initiator may require larger transfer limits for LTO/LTFS. A Quantum ULTRIUM 5 passed xTalk LTFS_HBA_Ready on both native SAS and loopback iSCSI after the following settings were applied and Windows rebooted.
+
+| Initiator registry parameter | Value (decimal) | Size |
+| --- | ---: | --- |
+| MaxTransferLength | 1048576 | 1 MiB |
+| MaxBurstLength | 1048576 | 1 MiB |
+| FirstBurstLength | 1048576 | 1 MiB |
+| MaxRecvDataSegmentLength | 4194304 | 4 MiB |
+
+Run the installed utility on the **initiator**, in elevated PowerShell. Report existing settings first:
+
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramFiles\IscsiTargets\Configure-LtfsInitiator.ps1"
+~~~
+
+For a separate initiator, copy the script to that computer and substitute its local path; the target service does not need to be installed there.
+
+Disconnect **all** iSCSI sessions before applying the settings:
+
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramFiles\IscsiTargets\Configure-LtfsInitiator.ps1" -Apply
+~~~
+
+The utility backs up affected Parameters registry keys and records originally absent values under an IscsiInitiatorBackup-* directory in the current user's profile. Settings are system-wide, not per target. Reboot Windows, rediscover/connect, and repeat xTalk LTFS_HBA_Ready. The installer never applies these changes automatically.
+
+To undo, disconnect sessions, restore the saved registry values, remove values recorded as originally absent, and reboot. For additional guidance see [Quantum iSCSI installation documentation](https://qsupport.quantum.com/kb/flare/content/Scalar_i6/docCenter/iSCSI_Install.htm).
+
+## Management and troubleshooting
+
+Open the Start menu management shortcut for listing devices, configuring network access, starting/stopping the service, viewing configuration and logs, or toggling SCSI tracing.
+
+Alternatively, use elevated PowerShell:
+
+~~~powershell
+$exe = "$env:ProgramFiles\IscsiTargets\IscsiTargets.exe"
+& $exe --list
+& $exe --diagnose
+Get-Service IscsiTargets
+~~~
+
+Discovery diagnostics include device and adapter buses, SCSI addresses, metadata query failures, duplicate suppression and offline status. The list describes physical eligibility; disabled targets in configuration are not published.
+
+Configuration: C:\ProgramData\IscsiTargets\config.json
+
+~~~json
+{
+  "BindAddress": "127.0.0.1",
+  "Port": 3260,
+  "AllowedClients": [],
+  "TraceScsi": false,
+  "DisabledTargets": []
+}
+~~~
+
+Add IQNs to DisabledTargets to suppress individual exports. Legacy hash-only disabled IQNs remain recognized. Restart the service after changing configuration, with clients disconnected.
+
+For a failed command or LTFS operation, disconnect clients, enable tracing and restart the service:
+
+~~~powershell
+& $exe --trace on
+Restart-Service IscsiTargets
+~~~
+
+Reconnect, reproduce the issue, then inspect:
+
+~~~powershell
+Get-Content "$env:ProgramData\IscsiTargets\service.log" -Tail 200
+~~~
+
+The log contains login stages and negotiation, device-open failures, CDBs, transfer lengths, SCSI status/sense, pass-through Win32 errors and elapsed times. Tape payloads are not logged. Errors are logged even with command tracing disabled. Logs rotate at approximately 4 MiB into service.log.old.
+
+After diagnosis, disconnect clients and run:
+
+~~~powershell
+& $exe --trace off
+Restart-Service IscsiTargets
+~~~
+
+### Known issues and validation
+
+- xTalk LTFS_HBA_Ready passed on native SAS and loopback iSCSI for Quantum ULTRIUM 5 after initiator tuning.
+- Earlier xTalk SCSI_Interconnect_LTO5 failed because WRITE BUFFER was rejected by an opcode denylist. That denylist has been removed; physical retest is still required.
+- HPE StoreOpen 3.5.0 successfully formatted, mounted, wrote several GB to and ejected an LTFS cartridge over loopback iSCSI. Read-back integrity, sustained performance, remote operation and recovery remain to be validated. Use expendable media for tests.
+
+## Protocol and safety limitations
+
+SCSI commands are not filtered by opcode or purpose. REPORT LUNS is generated locally for the virtual single-LUN target. Other supported CDBs are forwarded to the Windows physical-device driver using IOCTL_SCSI_PASS_THROUGH_DIRECT. Authorized initiators can issue firmware, erase, format and security commands if supported by the device. Restrict access accordingly.
+
+- Maximum command transfer: 16 MiB, further limited by the physical adapter.
+- Negotiated burst: up to 4 MiB; individual PDU data segments: up to 1 MiB. Initiators may negotiate smaller limits.
+- Up to 16-byte CDBs; no splitting of physical tape records.
+- One normal session per exported target; no multipath or concurrent access to the same mechanism.
+- No CHAP, TLS, bidirectional commands, AHS, digests, discovery continuation, task abort/reset or recovery beyond ERL0.
+- Disconnecting an initiator cannot cancel an in-flight synchronous physical SCSI command. Native exclusive handles are enforced by the Windows driver; they are not a SCSI persistent reservation and cannot guarantee exclusion of kernel or alternate adapter paths. Disks whose drivers reject exclusive opens are not connected.
+
+## Build from source
+
+Only developers building their own installer need Visual Studio 2022 or the .NET 8 SDK with Windows x64 build support, and Inno Setup 6.
+
+Open iSCSI_Targets_Service.sln or run from the project directory:
+
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-Installer.ps1
+~~~
+
+The build compiles the solution, publishes a self-contained win-x64 executable, validates packaged PowerShell script syntax, runs hardware-independent self-tests and creates dist\IscsiTargets-Setup-x64.exe.
+
+The [GitHub Actions workflow](.github/workflows/iscsi-targets.yml) performs the Windows build and publishes the installer artifact. Tests cover transport eligibility, readable IQNs and VPD fallback, PDU framing, discovery/login/logout, exclusive-open contention and release, and large synthetic tape transfers with residual and sense reporting. They do not replace physical device testing.
+
+Implementation references: [RFC 7143](https://www.rfc-editor.org/rfc/rfc7143) and [Windows SCSI pass-through](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddscsi/ni-ntddscsi-ioctl_scsi_pass_through_direct).
