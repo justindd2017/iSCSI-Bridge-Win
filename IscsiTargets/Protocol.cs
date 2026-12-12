@@ -48,6 +48,7 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
     {
         var listener=new TcpListener(IPAddress.Parse(config.BindAddress),config.Port);
         listener.Start();
+        List<Task> sessions=[];
         Program.Log($"Listening on {listener.LocalEndpoint}");
         try
         {
@@ -57,18 +58,23 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
                 var remote=((IPEndPoint)client.Client.RemoteEndPoint!).Address;
                 if(!(IPAddress.IsLoopback(remote)||config.AllowedClients.Contains(remote.ToString()))||!slots.Wait(0))
                 {Program.Log($"Connection refused from {remote}: client not allowed or session limit reached");client.Dispose();continue;}
-                _=Task.Run(async()=>
+                sessions.RemoveAll(t=>t.IsCompleted);
+                sessions.Add(Task.Run(async()=>
                 {
                     using(client)
                     try { await Session(client,ct); }
                     catch(Exception ex) { Program.Log("Session: "+ex.Message); }
                     finally {slots.Release();}
-                });
+                }));
             }
         }
-        finally {listener.Stop();}
+        finally {listener.Stop();await Task.WhenAll(sessions);}
     }
-    List<Device> Available()=>(testDevices?.Invoke()??Storage.Scan()).Where(d=>d.Eligible&&!config.DisabledTargets.Contains(d.Name,StringComparer.OrdinalIgnoreCase)&&!config.DisabledTargets.Contains(Storage.LegacyName(d.Path),StringComparer.OrdinalIgnoreCase)).ToList();
+    List<Device> Available()=>(testDevices?.Invoke()??Storage.Scan()).Where(d=>d.Eligible&&!config.DisabledTargets.Contains(d.Name,StringComparer.OrdinalIgnoreCase)&&!config.DisabledTargets.Contains(Storage.LegacyName(d.Path),StringComparer.OrdinalIgnoreCase)
+#if QNAP
+        &&(testDevices!=null||config.AllowedTargets.Contains(d.Name,StringComparer.OrdinalIgnoreCase))
+#endif
+        ).ToList();
     async Task Session(TcpClient client,CancellationToken serviceToken)
     {
         string remote=client.Client.RemoteEndPoint?.ToString()??"unknown";
@@ -101,7 +107,11 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
         {
             if(handle!=null)
             {
+#if QNAP
+                Storage.CloseExclusive(handle);
+#else
                 handle.Dispose();
+#endif
                 handle=null;
                 Program.Log($"Exclusive native handle released: {device?.Path}");
             }

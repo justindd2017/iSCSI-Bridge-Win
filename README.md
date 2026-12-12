@@ -4,6 +4,11 @@ A Windows 11 x64 service that exports physical SCSI/SAS devices over iSCSI, incl
 
 **Experimental — version 0.1a-dev (unreleased; dead-peer detection).** Intended for trusted storage networks and testing. Do not use for irreplaceable data without validating the complete workflow.
 
+## Platforms
+
+- Windows: instructions below; `main` retains the Windows-only source.
+- QNAP native QTS x86-64: this branch adds [QPKG build and installation instructions](QNAP/README.md), with the shared iSCSI protocol and separate Linux SG_IO backend.
+
 ## Download and install
 
 1. Open [iSCSI Targets Windows builds](https://github.com/justindd2017/iSCSI-Bridge-Win/actions/workflows/iscsi-targets.yml).

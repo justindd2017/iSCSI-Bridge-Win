@@ -1,0 +1,2 @@
+# Default QDK install/remove routines are sufficient.
+# Configuration is created under /etc/config/IscsiTargetsQnap by the service.
