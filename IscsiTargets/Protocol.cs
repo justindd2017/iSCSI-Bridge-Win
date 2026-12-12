@@ -74,6 +74,11 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
         string remote=client.Client.RemoteEndPoint?.ToString()??"unknown";
         Program.Log($"Connection accepted from {remote}");
         client.NoDelay=true;
+        // Transport-level fallback also detects dead peers during synchronous physical I/O.
+        client.Client.SetSocketOption(SocketOptionLevel.Socket,SocketOptionName.KeepAlive,true);
+        client.Client.SetSocketOption(SocketOptionLevel.Tcp,SocketOptionName.TcpKeepAliveTime,config.IdleProbeSeconds);
+        client.Client.SetSocketOption(SocketOptionLevel.Tcp,SocketOptionName.TcpKeepAliveInterval,5);
+        client.Client.SetSocketOption(SocketOptionLevel.Tcp,SocketOptionName.TcpKeepAliveRetryCount,3);
         using var registration=serviceToken.Register(()=>client.Dispose());
         var s=client.GetStream();
         CancellationToken ct=serviceToken;
@@ -115,14 +120,49 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
         async Task<Pdu> Read()
         {
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromMinutes(5));
+            timeout.CancelAfter(TimeSpan.FromSeconds(config.IoTimeoutSeconds));
             return await Pdu.Read(s,timeout.Token);
         }
         async Task Send(Pdu p)
         {
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            timeout.CancelAfter(TimeSpan.FromSeconds(config.IoTimeoutSeconds));
             await p.Send(s,timeout.Token);
+        }
+        // Keep the same pending read across the idle timer; cancel/restart would lose partial PDUs.
+        async Task<Pdu> ReadIdle()
+        {
+            using var pending=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            Task<Pdu> read=Pdu.Read(s,pending.Token);
+            try
+            {
+                if(await Task.WhenAny(read,Task.Delay(TimeSpan.FromSeconds(config.IdleProbeSeconds),pending.Token))==read)
+                    return await read;
+                ct.ThrowIfCancellationRequested();
+                uint tag=nextTag++;
+                if(tag==uint.MaxValue)tag=nextTag++;
+                Pdu ping=new();ping.H[0]=0x20;ping.H[1]=0x80;
+                ping.Set(16,uint.MaxValue);ping.Set(20,tag);Seq(ping,false);
+                await Send(ping);
+                // A complete valid PDU is also evidence of activity. An outstanding ping reply
+                // may arrive during a later command's Data-Out sequence.
+                if(await Task.WhenAny(read,Task.Delay(TimeSpan.FromSeconds(config.ProbeTimeoutSeconds),pending.Token))!=read)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    throw new IOException($"Initiator heartbeat timed out after {config.ProbeTimeoutSeconds}s: {remote}");
+                }
+                return await read;
+            }
+            finally
+            {
+                pending.Cancel();
+                try{await read;}catch(Exception){}
+            }
+        }
+        async Task HandleNop(Pdu q)
+        {
+            if(q.Get(16)==uint.MaxValue)return; // target ping echo / status acknowledgement
+            Pdu p=Reply(0x20,q);p.Set(20,uint.MaxValue);p.Data=q.Data;Seq(p);await Send(p);
         }
         try
         {
@@ -235,7 +275,7 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
             Program.Log($"Full feature phase entered: {remote}, discovery={discovery}, target={target??"(none)"}");
             while(!ct.IsCancellationRequested)
             {
-                Pdu q=await Read();
+                Pdu q=discovery?await Read():await ReadIdle();
                 bool immediate=(q.H[0]&0x40)!=0;
                 if(q.Op!=5&&!immediate)
                 {
@@ -265,8 +305,7 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
                     }
                     case 0:
                     {
-                        if(q.Get(16)==uint.MaxValue)break;
-                        Pdu p=Reply(0x20,q);p.Set(20,uint.MaxValue);p.Data=q.Data;Seq(p);await Send(p);break;
+                        await HandleNop(q);break;
                     }
                     case 6:
                     {
@@ -299,6 +338,7 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
                                 while(offset<end)
                                 {
                                     Pdu d=await Read();
+                                    if(d.Op==0&&(d.H[0]&0x40)!=0){await HandleNop(d);continue;}
                                     if(d.Op!=5||d.Get(16)!=q.Get(16)||d.Get(20)!=tag||d.Get(36)!=dataSN++||
                                         d.Get(40)!=offset||d.Data.Length==0||d.Data.Length>Segment||d.Data.Length>end-offset||
                                         !d.H.AsSpan(8,8).SequenceEqual(q.H.AsSpan(8,8)))
@@ -557,6 +597,54 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
             foreach(var client in clients)client.Dispose();
             try{await Task.WhenAll(tasks).WaitAsync(ct.Token);}catch(Exception){}
             File.Delete(path);
+        }
+    }
+    internal static async Task TestIdleTimeout()
+    {
+        using var ct=new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        foreach(string kind in new[]{"Tape","Disk","Changer"})
+        {
+            string path=Path.GetTempFileName();
+            string iqn="iqn.2026-12.local.iscsitargets:timeout-"+kind.ToLowerInvariant();
+            var server=new TargetServer(new Config{IdleProbeSeconds=1,ProbeTimeoutSeconds=1,IoTimeoutSeconds=5},
+                ()=>[new Device(path,kind,iqn,"Timeout test",true,"Available")],
+                testOpen:d=>File.OpenHandle(d.Path,FileMode.Open,FileAccess.ReadWrite,FileShare.None));
+            var listener=new TcpListener(IPAddress.Loopback,0);
+            listener.Start();
+            try
+            {
+                using var client=new TcpClient();
+                await client.ConnectAsync(IPAddress.Loopback,((IPEndPoint)listener.LocalEndpoint).Port,ct.Token);
+                using var accepted=await listener.AcceptTcpClientAsync(ct.Token);
+                var session=server.Session(accepted,ct.Token);
+                var stream=client.GetStream();
+                var login=new Pdu();login.H[0]=0x43;login.H[1]=0x87;login.H[8]=0x80;login.H[13]=1;
+                login.Set(16,1);login.Set(24,100);
+                login.Text(["InitiatorName=iqn.2026-12.local:test","SessionType=Normal","TargetName="+iqn,"HeaderDigest=None","DataDigest=None"]);
+                await login.Send(stream,ct.Token);
+                var lr=await Pdu.Read(stream,ct.Token);
+                if(lr.H[36]!=0)throw new Exception("Timeout test login");
+                var ping=await Pdu.Read(stream,ct.Token);
+                if(ping.Op!=0x20||ping.Get(16)!=uint.MaxValue||ping.Get(20)==uint.MaxValue||ping.Get(24)!=lr.Get(24)+1)
+                    throw new Exception("Heartbeat framing");
+                var pong=new Pdu();pong.H[0]=0x40;pong.H[1]=0x80;pong.Set(16,uint.MaxValue);
+                pong.Set(20,ping.Get(20));pong.Set(24,100);pong.Set(28,ping.Get(24));
+                await pong.Send(stream,ct.Token);
+                var second=await Pdu.Read(stream,ct.Token);
+                if(second.Op!=0x20||second.Get(20)==ping.Get(20)||second.Get(24)!=ping.Get(24))
+                    throw new Exception("Responsive idle initiator was not retained");
+                bool denied=false;
+                try{using var other=File.OpenHandle(path,FileMode.Open,FileAccess.ReadWrite,FileShare.None);}
+                catch(IOException){denied=true;}
+                if(!denied)throw new Exception("Heartbeat released live device");
+                // Leave TCP connected but stop answering probes.
+                bool timedOut=false;
+                try{await session.WaitAsync(ct.Token);}
+                catch(IOException ex)when(ex.Message.Contains("heartbeat timed out")){timedOut=true;}
+                if(!timedOut)throw new Exception("Unresponsive initiator did not expire");
+                using(File.OpenHandle(path,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){}
+            }
+            finally{listener.Stop();File.Delete(path);}
         }
     }
     static int Parse(string v,int fallback)=>int.TryParse(v,out int n)&&n>0?n:fallback;

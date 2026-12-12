@@ -2,15 +2,15 @@
 
 A Windows 11 x64 service that exports physical SCSI/SAS devices over iSCSI, including LTO tape drives and medium changers. Uses native Windows SCSI pass-through rather than emulating a disk image.
 
-**Experimental — version 0.1a.** Intended for trusted storage networks and testing. Do not use for irreplaceable data without validating the complete workflow.
+**Experimental — version 0.1a-dev (unreleased; dead-peer detection).** Intended for trusted storage networks and testing. Do not use for irreplaceable data without validating the complete workflow.
 
 ## Download and install
 
-1. Download the installer from [release 0.1a](https://github.com/justindd2017/iSCSI-Bridge-Win/releases/tag/0.1a), or open [iSCSI Targets Windows builds](https://github.com/justindd2017/iSCSI-Bridge-Win/actions/workflows/iscsi-targets.yml).
+1. Open [iSCSI Targets Windows builds](https://github.com/justindd2017/iSCSI-Bridge-Win/actions/workflows/iscsi-targets.yml).
 2. Select the most recent successful build for the main branch. Sign in to GitHub with repository access if required.
 3. Under **Artifacts**, download **IscsiTargets-Setup-x64**, extract the ZIP and run **IscsiTargets-Setup-x64.exe** as administrator.
 
-The installer is self-contained; Visual Studio, .NET SDK and Inno Setup are not required on the target computer. No GitHub Release is needed.
+The installer is self-contained; Visual Studio, .NET SDK and Inno Setup are not required on the target computer. The stable 0.1a baseline is available on the [Releases page](https://github.com/justindd2017/iSCSI-Bridge-Win/releases/tag/0.1a); current development builds are Actions artifacts.
 
 The installer creates the automatic LocalSystem service **IscsiTargets** (display name **iSCSI Targets Service**), starts it, and adds the Start menu shortcut **iSCSI Targets Service → Configure and list targets**. Default installation directory: C:\Program Files\IscsiTargets.
 
@@ -37,7 +37,7 @@ Configuration and logs under C:\ProgramData\IscsiTargets are retained during nor
 
 Devices whose bus type is unavailable or unknown may qualify through a confirmed SCSI/SAS adapter descriptor. Eligibility depends on what the Windows storage stack reports. Hardware and driver compatibility must still be tested.
 
-The service requires a read/write native Windows device handle with no sharing before acknowledging a successful normal iSCSI login. If the device is already in use or the driver refuses an exclusive open, login fails; there is no shared-open fallback. Discovery does not reserve hardware. The handle is retained throughout the session and released on logout or connection failure after any in-flight physical command returns.
+The service requires a read/write native Windows device handle with no sharing before acknowledging a successful normal iSCSI login. If the device is already in use or the driver refuses an exclusive open, login fails; there is no shared-open fallback. Discovery does not reserve hardware. The handle is retained throughout the session and released on logout or connection failure after any in-flight physical command returns. This policy applies equally to disks, tape drives and changers.
 
 The service discovers devices automatically using SetupAPI and DOS device aliases, deduplicates by SCSI address when available, and publishes eligible targets. It does not offline disks automatically. Never bring an exported disk online on the target host while connected.
 
@@ -120,10 +120,19 @@ Configuration: C:\ProgramData\IscsiTargets\config.json
   "BindAddress": "127.0.0.1",
   "Port": 3260,
   "AllowedClients": [],
+  "IdleProbeSeconds": 30,
+  "ProbeTimeoutSeconds": 15,
+  "IoTimeoutSeconds": 30,
   "TraceScsi": false,
   "DisabledTargets": []
 }
 ~~~
+
+### Connection timeout and reservation release
+
+All exported devices use the same timeout policy. Normal sessions receive an iSCSI NOP-In heartbeat after IdleProbeSeconds of inactivity (default 30 seconds). A responding initiator remains connected indefinitely; if no complete incoming PDU arrives within ProbeTimeoutSeconds (default 15 seconds), the session is closed and exclusive ownership is released. TCP keepalive also detects failed network paths (idle interval configured above, 5-second interval, 3 retries). Login, discovery, individual Data-Out reads and network writes use IoTimeoutSeconds (default 30 seconds). A network write that stalls while sending a heartbeat may extend the nominal 45-second idle detection time. Clean logout and detected TCP closure release ownership without waiting for the heartbeat.
+
+An active synchronous physical SCSI command is not interrupted by the idle timer. The existing physical command timeout is 180 seconds, subject to driver behavior; a dead connection cannot release the handle until the command returns. No device reset or automatic media operation is performed on timeout. These values are configurable in config.json and take effect after restarting the service. Older configurations use defaults for missing fields.
 
 Add IQNs to DisabledTargets to suppress individual exports. Legacy hash-only disabled IQNs remain recognized. Restart the service after changing configuration, with clients disconnected.
 
@@ -178,6 +187,6 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-Installer.ps1
 
 The build compiles the solution, publishes a self-contained win-x64 executable, validates packaged PowerShell script syntax, runs hardware-independent self-tests and creates dist\IscsiTargets-Setup-x64.exe.
 
-The [GitHub Actions workflow](.github/workflows/iscsi-targets.yml) performs the Windows build and publishes the installer artifact. Tests cover transport eligibility, readable IQNs and VPD fallback, PDU framing, discovery/login/logout, exclusive-open contention and release, and large synthetic tape transfers with residual and sense reporting. They do not replace physical device testing.
+The [GitHub Actions workflow](.github/workflows/iscsi-targets.yml) performs the Windows build and publishes the installer artifact. Tests cover transport eligibility, readable IQNs and VPD fallback, PDU framing, discovery/login/logout, exclusive-open contention and release, heartbeat timeout and responsive idle sessions for disks/tapes/changers, and large synthetic tape transfers with residual and sense reporting. They do not replace physical device testing.
 
 Implementation references: [RFC 7143](https://www.rfc-editor.org/rfc/rfc7143) and [Windows SCSI pass-through](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddscsi/ni-ntddscsi-ioctl_scsi_pass_through_direct).

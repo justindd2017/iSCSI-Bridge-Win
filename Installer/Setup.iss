@@ -2,7 +2,7 @@
 [Setup]
 AppId={{38A40C29-FCF8-49DD-B048-D6D18DD9A762}
 AppName={#AppName}
-AppVersion=0.1a
+AppVersion=0.1a-dev
 DefaultDirName={autopf}\IscsiTargets
 DefaultGroupName={#AppName}
 ArchitecturesAllowed=x64compatible

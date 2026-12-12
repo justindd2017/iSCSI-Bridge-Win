@@ -8,6 +8,9 @@ internal sealed class Config
     public string BindAddress {get;set;}="127.0.0.1";
     public int Port {get;set;}=3260;
     public string[] AllowedClients {get;set;}=[];
+    public int IdleProbeSeconds {get;set;}=30;
+    public int ProbeTimeoutSeconds {get;set;}=15;
+    public int IoTimeoutSeconds {get;set;}=30;
     public bool TraceScsi {get;set;}=false;
     public string[] DisabledTargets {get;set;}=[];
     public static string DirectoryPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"IscsiTargets");
@@ -16,7 +19,8 @@ internal sealed class Config
     {
         var c=File.Exists(FilePath)?JsonSerializer.Deserialize<Config>(File.ReadAllText(FilePath))??throw new IOException("Empty config"):new Config();
         if(!IPAddress.TryParse(c.BindAddress,out _)||c.Port<1||c.Port>65535||
-            c.AllowedClients==null||c.DisabledTargets==null||c.AllowedClients.Any(a=>!IPAddress.TryParse(a,out _)))
+            c.IdleProbeSeconds<1||c.IdleProbeSeconds>3600||c.ProbeTimeoutSeconds<1||c.ProbeTimeoutSeconds>300||
+            c.IoTimeoutSeconds<1||c.IoTimeoutSeconds>3600||c.AllowedClients==null||c.DisabledTargets==null||c.AllowedClients.Any(a=>!IPAddress.TryParse(a,out _)))
             throw new IOException("Invalid configuration");
         return c;
     }
@@ -151,6 +155,8 @@ internal static class Program
                     Console.WriteLine("Discovery login/SendTargets socket self-test passed");
                     TargetServer.TestExclusiveLogin().GetAwaiter().GetResult();
                     Console.WriteLine("Exclusive acquisition, rejection and release socket self-tests passed");
+                    TargetServer.TestIdleTimeout().GetAwaiter().GetResult();
+                    Console.WriteLine("Idle heartbeat and timeout release tests passed for tape, disk and changer");
                     TargetServer.TestTapeTransfers().GetAwaiter().GetResult();
                     Console.WriteLine("Large tape transfer and residual socket self-tests passed");
                     return 0;
