@@ -4,6 +4,119 @@ A Windows 11 x64 service that exports physical SCSI/SAS devices over iSCSI, incl
 
 **Experimental — version 0.1c-dev.** Intended for trusted storage networks and testing. Do not use for irreplaceable data without validating the complete workflow.
 
+## Local builds (no GitHub Actions credits required)
+
+Build on your own computer; neither build requires physical SCSI hardware. Both branches use SHA-256 Git objects. Use a recent Git version supporting SHA-256; keep separate working directories for Windows and QNAP to avoid mixing platform-specific output. All commands below start from the corresponding repository root unless otherwise noted.
+
+| Platform | Branch | Build host | Output |
+| --- | --- | --- | --- |
+| Windows x64 | main | Windows PowerShell, .NET SDK, Inno Setup 6 | dist/iSCSI-Bridge-Win-Setup-x64.exe |
+| QNAP QTS x86-64 | QNAP_Native | Linux or WSL2, Docker, QDK 2.5.3 | QNAP/dist/*.qpkg |
+
+### Windows: build locally
+
+Install missing prerequisites in PowerShell (a compatible .NET 9 SDK already installed is sufficient; the service targets .NET 8):
+
+~~~powershell
+winget install --id Git.Git -e
+winget install --id Microsoft.DotNet.SDK.8 -e
+winget install --id JRSoftware.InnoSetup -e -s winget
+# Required only to publish a release:
+winget install --id GitHub.cli -e
+~~~
+
+Open a new PowerShell window. For a **new checkout only**, run from its parent directory:
+
+~~~powershell
+mkdir iSCSI-Bridge-Win
+cd iSCSI-Bridge-Win
+git init --object-format=sha256 -b main
+git remote add origin https://github.com/justindd2017/iSCSI-Bridge-Win.git
+git fetch origin
+git checkout -B main origin/main
+git branch --set-upstream-to=origin/main main
+~~~
+
+For an existing checkout, do not initialize again. Use the main branch, with a clean working tree:
+
+~~~powershell
+git switch main
+git rev-parse --show-object-format
+dotnet --list-sdks
+git pull --ff-only
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Local-Build.ps1
+~~~
+
+The object format should be sha256. For subsequent builds, Local-Build.ps1 -Pull combines the fast-forward pull and build. Omit -Pull to test uncommitted source edits. The build cleans the generated publish and dist directories, compiles the service and tray, runs the self-tests and creates the installer with its SHA-256 checksum. It does not install the service. To specify a nonstandard Inno Setup location:
+
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Local-Build.ps1 -InnoSetupPath "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+~~~
+
+Installer: **dist\iSCSI-Bridge-Win-Setup-x64.exe**. Run it elevated only when ready to install; disconnect initiators before upgrading. Visual Studio users can open iSCSI-Bridge-Win.sln on main. The repository's global.json allows a compatible newer SDK, and Directory.Build.props disables the SDK's incompatible SHA-256 Git metadata queries.
+
+### Windows: publish a release locally
+
+Only needed when publishing to GitHub, not for ordinary local builds. Authenticate using an account with write access, and configure Git commit identity if needed:
+
+~~~powershell
+gh auth login --hostname github.com --git-protocol https
+gh auth setup-git
+git config user.name "Your Name"
+git config user.email "Your GitHub commit email"
+~~~
+
+From a clean main checkout, or with reviewed intended changes staged and no unstaged/untracked changes:
+
+~~~powershell
+git pull --ff-only
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Local-Release.ps1 -Version 0.1c
+~~~
+
+Use an unused version number; 0.1c is an example. If publishing staged changes, omit the pull command (the release script fetches and checks the remote) and supply -CommitMessage. Optional -Prerelease and -Notes parameters are supported. The script rebuilds with the selected version, runs tests, commits/pushes if necessary, creates a tag on the tested commit and uploads the installer, SHA256SUMS.txt and build-info.json. Existing tags/releases are not overwritten. See [detailed Windows build, release and recovery instructions](https://github.com/justindd2017/iSCSI-Bridge-Win/blob/main/LOCAL-BUILD.md).
+
+### QNAP: build a QPKG locally
+
+Run these commands in an x86-64 Linux environment (Ubuntu/Debian or WSL2, not directly on the NAS or in Windows PowerShell). Docker must be installed and running; with Docker Desktop, enable WSL integration for the chosen distribution. Verify docker info succeeds without sudo. Use Python 3.12 or later for the package verifier's tar extraction filter.
+
+Install dependencies and the pinned QNAP Development Kit (QDK 2.5.3) on Debian/Ubuntu:
+
+~~~bash
+sudo apt-get update
+sudo apt-get install -y git curl python3 binutils
+docker info
+python3 --version
+curl -fL https://github.com/qnap-dev/QDK/releases/download/v2.5.3/qdk_2.5.3_amd64.deb -o /tmp/qdk_2.5.3_amd64.deb
+echo '17b3841b7d4590a4ee025844ba583304b5e3c497d9fa8934d5175131d3908022  /tmp/qdk_2.5.3_amd64.deb' | sha256sum -c && sudo apt-get install -y /tmp/qdk_2.5.3_amd64.deb
+command -v qbuild
+~~~
+
+For a **new checkout only**, preferably in the Linux filesystem rather than /mnt/c in WSL:
+
+~~~bash
+mkdir -p ~/src/iSCSI-Bridge-QNAP
+cd ~/src/iSCSI-Bridge-QNAP
+git init --object-format=sha256 -b QNAP_Native
+git remote add origin https://github.com/justindd2017/iSCSI-Bridge-Win.git
+git fetch origin
+git checkout -B QNAP_Native origin/QNAP_Native
+git branch --set-upstream-to=origin/QNAP_Native QNAP_Native
+~~~
+
+In an existing QNAP checkout:
+
+~~~bash
+git switch QNAP_Native
+git pull --ff-only
+bash QNAP/Build-Qpkg.sh
+~~~
+
+The script uses a .NET 10 Alpine SDK Docker image to build a static musl x64 NativeAOT executable, runs hardware-independent tests, verifies the binary's static linkage, builds the QPKG using QDK and verifies/exercises the extracted package. No separate .NET SDK is required on the Linux host or QNAP. The first build requires Internet access to download the image and build dependencies.
+
+Output: **QNAP/dist/*.qpkg**. Identify the newly built package by version and timestamp; older outputs may remain. Install it manually through QTS App Center. For NAS setup, HTTPS administration, authentication, firewall/IPsec requirements and hardware limitations, see [QNAP instructions](https://github.com/justindd2017/iSCSI-Bridge-Win/blob/QNAP_Native/QNAP/README.md).
+
+Windows Local-Release.ps1 is not a QNAP release script. QNAP packaging is local; publishing a QNAP release separately requires a distinct tag and the tested QPKG. Hosted builds are manual-only on both branches. A successful build is not proof of actual QTS/Windows hardware, CHAP/IPsec, or upgrade interoperability.
+
 ## Download and install
 
 Download an installer from the [Releases page](https://github.com/justindd2017/iSCSI-Bridge-Win/releases), or build the latest main branch locally using the [local Windows workflow](LOCAL-BUILD.md). Run iSCSI-Bridge-Win-Setup-x64.exe as administrator. GitHub Actions is manual-only on main while CI credits are exhausted.
@@ -222,21 +335,7 @@ SCSI commands are not filtered by opcode or purpose. REPORT LUNS is generated lo
 - Negotiated burst: up to 4 MiB; individual PDU data segments: up to 1 MiB. Initiators may negotiate smaller limits.
 - Up to 16-byte CDBs; no splitting of physical tape records.
 - One normal session per exported target; no multipath or concurrent access to the same mechanism.
-- No CHAP, TLS, bidirectional commands, AHS, digests, discovery continuation, task abort/reset or recovery beyond ERL0.
+- CHAP is supported; optional IPsec uses Windows policy. No iSCSI TLS extension, bidirectional commands, AHS, digests, discovery continuation, task abort/reset or recovery beyond ERL0.
 - Disconnecting an initiator cannot cancel an in-flight synchronous physical SCSI command. Native exclusive handles are enforced by the Windows driver; they are not a SCSI persistent reservation and cannot guarantee exclusion of kernel or alternate adapter paths. Disks whose drivers reject exclusive opens are not connected.
-
-## Build from source
-
-Only developers building their own installer need Visual Studio 2022 or the .NET 8 SDK with Windows x64 build support, and Inno Setup 6.
-
-Open iSCSI-Bridge-Win.sln or run from the project directory:
-
-~~~powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-Installer.ps1
-~~~
-
-The build compiles the solution, publishes a self-contained win-x64 executable, validates packaged PowerShell script syntax, runs hardware-independent self-tests and creates dist\iSCSI-Bridge-Win-Setup-x64.exe.
-
-The [GitHub Actions workflow](.github/workflows/iscsi-targets.yml) performs the Windows build and publishes the installer artifact. Tests cover transport eligibility, readable IQNs and VPD fallback, PDU framing, discovery/login/logout, exclusive-open contention and release, heartbeat timeout and responsive idle sessions for disks/tapes/changers, and large synthetic tape transfers with residual and sense reporting. They do not replace physical device testing.
 
 Implementation references: [RFC 7143](https://www.rfc-editor.org/rfc/rfc7143) and [Windows SCSI pass-through](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddscsi/ni-ntddscsi-ioctl_scsi_pass_through_direct).
