@@ -19,8 +19,8 @@ while ($true) {
         switch (Read-Host 'Select') {
             '1' { & $exe --list }
             '2' {
-                $bind = Read-Host 'Local bind IP (127.0.0.1 for local only)'
-                $clients = (Read-Host 'Allowed remote IP addresses, separated by spaces') -split '\s+' | Where-Object { $_ }
+                $bind = Read-Host 'Local bind IPs, comma-separated, or * for all (127.0.0.1 for local only)'
+                $clients = (Read-Host 'Allowed remote IPs, CIDRs, or address/netmask, separated by spaces; * alone for any') -split '\s+' | Where-Object { $_ }
                 $port = Read-Host 'TCP port (default 3260)'
                 if (-not $port) { $port = '3260' }
                 $profile = Read-Host 'Allow listed clients on Public profile too? (y/N)'

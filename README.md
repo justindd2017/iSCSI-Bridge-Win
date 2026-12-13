@@ -65,19 +65,28 @@ The original physical device remains visible locally. **Do not mount or operate 
 
 ### Separate initiator computer
 
-Open the tray menu **Network and firewall settings** (administrator approval required). Select the specific active local interface/IP, enter the TCP port (3260 by default), and enter each authorized remote initiator IP. Apply after unmounting and disconnecting all iSCSI clients; the service starts or restarts to apply the configuration. At boot it allows up to 45 seconds for the selected IP to become available; it never falls back to a wildcard listener. The service listens on the selected IP and the corresponding IPv4/IPv6 loopback address (127.0.0.1 or ::1). It does not listen on wildcard addresses. Configure a static IP or DHCP reservation; if the selected IP changes, select it again.
+Open **Network and firewall settings** in the tray (administrator approval required). Check one or more local interface/IP entries, or check **All interfaces** to listen on IPv4 and IPv6 wildcards, including addresses added after startup. Multiple addresses on the same adapter can be selected individually. Selected non-wildcard addresses must remain assigned; at startup the service waits up to 45 seconds for them. Use stable IPs/DHCP reservations or the explicit all-interface mode. Corresponding loopback listeners remain available.
 
-The application creates and maintains its own Windows Firewall inbound TCP allow rule, restricted to the service executable, selected local IP, configured port and exact authorized remote addresses. Domain and Private profiles are enabled by default; explicitly check the Public profile option for trusted isolated storage networks classified Public. It never disables the firewall, opens arbitrary ports, or modifies unrelated rules. A local-only or empty remote selection removes the managed rule. Uninstall removes it. Group Policy, other explicit block rules, or disabled local rule merging can still prevent remote connectivity. If a legacy wildcard address is configured, select a concrete local IP before restarting.
+Enter exact IPv4/IPv6 initiator addresses, CIDR prefixes (192.168.10.0/24, fd00:1234::/64), or IPv4 address/dotted netmask (192.168.10.0/255.255.255.0). Mixed families are supported; /0 allows all addresses of its family. **Allow any initiator IP** explicitly removes the source-IP restriction for both families. An empty allowlist without Any IP denies remote initiators. IPv6 link-local local bindings require the Windows scope ID; enter remote IPv6 addresses without zone IDs. Link-local initiator policies apply across the selected listening interfaces. Use the remote client's interface scope ID in a link-local discovery portal.
 
-The elevated command-line equivalent is:
+The application maintains a Windows Firewall inbound TCP allow rule scoped to the service executable, configured port, selected local addresses (or all for wildcard mode) and authorized remote addresses/networks (or any when explicitly chosen). Domain and Private profiles are enabled by default; Public is opt-in. Other firewall rules and Group Policy may still block access. Local-only/empty remote settings remove the managed allow rule. Do not expose this unauthenticated service on untrusted networks.
 
-    IscsiTargets.exe --configure-network 192.168.10.50 3260 private 192.168.10.100
+Settings persist in config.json; the original BindAddress remains a migration fallback for older single-address configurations, and explicit BindAddresses/BindAllInterfaces take precedence. Apply starts or restarts the service; unmount and disconnect initiators first.
 
-Replace example addresses with actual host and initiator IPs; use all instead of private only if the Public profile is deliberately allowed. The existing management script option 2 also configures the firewall. Settings persist in config.json. From the remote Windows host, test the TCP endpoint:
+Elevated command-line examples (replace example addresses with actual values):
+
+    IscsiTargets.exe --configure-network 192.168.10.50,fd00:1234::50 3260 private 192.168.10.0/24 fd00:1234::/64
+    IscsiTargets.exe --configure-network "*" 3260 private 192.168.10.0/255.255.255.0 fd00:1234::/64
+    IscsiTargets.exe --configure-network "*" 3260 private "*"
+
+Quote a comma-separated binding list or wildcard in PowerShell. The last example accepts any initiator; use only on an isolated trusted network. Use all instead of private to deliberately include Public firewall profiles.
+
+From the remote Windows host:
 
     Test-NetConnection 192.168.10.50 -Port 3260
+    Test-NetConnection fd00:1234::50 -Port 3260
 
-Then add the selected IP and port as a discovery portal in Windows iSCSI Initiator. Check the tray device mappings if the portal connects but no targets are listed.
+Then add the selected IP and port as a discovery portal. The iSCSI discovery response brackets IPv6 addresses. Check tray device mappings if the portal connects but no targets are listed.
 
 The default bind address is loopback only. There is no CHAP or encryption; IP allowlisting is not authentication. Do not expose the service to the Internet or an untrusted network.
 

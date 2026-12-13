@@ -4,7 +4,10 @@ using System.Text.Json;
 namespace IscsiTargets;
 internal sealed class Config
 {
-    public string BindAddress {get;set;}="127.0.0.1";
+    public string BindAddress {get;set;}="127.0.0.1"; // legacy single-address setting
+    public string[]? BindAddresses {get;set;}
+    public bool BindAllInterfaces {get;set;}
+    public bool AllowAnyClient {get;set;}
     public int Port {get;set;}=3260;
     public bool AllowPublicNetwork {get;set;}=false;
     public string[] AllowedClients {get;set;}=[];
@@ -18,9 +21,9 @@ internal sealed class Config
     public static Config Load(bool validateNetwork=true)
     {
         var c=File.Exists(FilePath)?JsonSerializer.Deserialize<Config>(File.ReadAllText(FilePath))??throw new IOException("Empty config"):new Config();
-        if(!IPAddress.TryParse(c.BindAddress,out _)||c.Port<1||c.Port>65535||
+        if(c.Port<1||c.Port>65535||
             c.IdleProbeSeconds<1||c.IdleProbeSeconds>3600||c.ProbeTimeoutSeconds<1||c.ProbeTimeoutSeconds>300||
-            c.IoTimeoutSeconds<1||c.IoTimeoutSeconds>3600||c.AllowedClients==null||c.DisabledTargets==null||c.AllowedClients.Any(a=>!IPAddress.TryParse(a,out _)))
+            c.IoTimeoutSeconds<1||c.IoTimeoutSeconds>3600||c.AllowedClients==null||c.DisabledTargets==null)
             throw new IOException("Invalid configuration");
         if(validateNetwork)NetworkPolicy.Validate(c);
         return c;

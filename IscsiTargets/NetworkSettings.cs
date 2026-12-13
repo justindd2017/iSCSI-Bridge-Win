@@ -30,11 +30,11 @@ internal static class NetworkSettings
             if(scope.Length==0)return; // loopback/empty authorization: no inbound allow rule
             dynamic rule=Com("HNetCfg.FWRule");
             rule.Name=RuleName;
-            rule.Description="Managed by iSCSI Bridge. Selected local IP, port and authorized remote initiators only.";
+            rule.Description="Managed by iSCSI Bridge. Configured local IPs, TCP port and authorized remote initiator scope.";
             rule.ApplicationName=Environment.ProcessPath!;
             rule.Protocol=6;
             rule.LocalPorts=c.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            rule.LocalAddresses=NetworkPolicy.Parse(c.BindAddress).ToString();
+            rule.LocalAddresses=NetworkPolicy.LocalScope(c);
             rule.RemoteAddresses=string.Join(",",scope);
             rule.Direction=1; // inbound
             rule.Action=1; // allow
@@ -44,7 +44,7 @@ internal static class NetworkSettings
             policy.Rules.Add(rule);
             if((int)policy.LocalPolicyModifyState!=0)
                 Program.Log("Warning: Windows Firewall Group Policy or inbound-block policy may override the managed rule.");
-            Program.Log($"Firewall rule configured: {c.BindAddress}:{c.Port}; remote={string.Join(",",scope)}; profiles={rule.Profiles}");
+            Program.Log($"Firewall rule configured: {NetworkPolicy.LocalScope(c)} port {c.Port}; remote={string.Join(",",scope)}; profiles={rule.Profiles}");
         }
         catch(Exception ex)
         {
@@ -64,12 +64,17 @@ internal static class NetworkSettings
             if(!locked)throw new IOException("Another network configuration is in progress.");
             var old=Config.Load(validateNetwork:false);
             var next=Config.Load(validateNetwork:false);
-            next.BindAddress=NetworkPolicy.Parse(bind).ToString();
+            next.BindAllInterfaces=bind=="*";
+            next.BindAddresses=next.BindAllInterfaces?[]:bind.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).Select(a=>NetworkPolicy.Parse(a).ToString()).Distinct().ToArray();
+            next.BindAddress=next.BindAddresses.FirstOrDefault()??"127.0.0.1";
             next.Port=port;next.AllowPublicNetwork=publicProfile;
-            next.AllowedClients=clients.Select(a=>NetworkPolicy.Parse(a).ToString()).Distinct().ToArray();
+            var supplied=clients.ToArray();
+            next.AllowAnyClient=supplied.Contains("*");
+            if(next.AllowAnyClient&&supplied.Length!=1)throw new ArgumentException("Use * alone for any initiator.");
+            next.AllowedClients=next.AllowAnyClient?[]:supplied.Select(a=>NetworkPolicy.ParseClient(a).Canonical).Distinct().ToArray();
             NetworkPolicy.Validate(next);
-            if(!NetworkPolicy.Interfaces().Any(r=>r.Address.Equals(NetworkPolicy.Parse(next.BindAddress))))
-                throw new IOException("Selected IP is not currently assigned to an active local interface.");
+            var missing=NetworkPolicy.MissingAddresses(next);
+            if(missing.Length!=0)throw new IOException("Selected IPs are not currently assigned to active local interfaces: "+string.Join(", ",missing.Select(a=>a.ToString())));
             using var service=new ServiceController("IscsiTargets");
             var state=service.Status;
             if(state!=ServiceControllerStatus.Running&&state!=ServiceControllerStatus.Stopped)
@@ -105,7 +110,7 @@ internal static class NetworkSettings
                 catch(Exception rollback){throw new IOException($"Network update failed: {primary.Message}. Rollback also failed: {rollback.Message}. Check service and config.json.",primary);}
                 throw new IOException("Network update failed; prior configuration restored: "+primary.Message,primary);
             }
-            Console.WriteLine($"Saved listener {next.BindAddress}:{next.Port}; authorized initiators: {string.Join(", ",next.AllowedClients)}.");
+            Console.WriteLine($"Saved listeners {string.Join(", ",NetworkPolicy.ListenAddresses(next).Select(a=>a.ToString()))}; port {next.Port}; authorized initiators: {(next.AllowAnyClient?"ANY":string.Join(", ",next.AllowedClients))}.");
             Console.WriteLine(running?"Service restarted with updated network settings.":"Service started with updated network settings.");
             if(NetworkPolicy.RemoteScope(next).Length!=0)
             {

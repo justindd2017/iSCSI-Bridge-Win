@@ -41,12 +41,12 @@ internal static class Program
                     Console.WriteLine("SCSI trace setting saved. Restart IscsiTargets after disconnecting clients.");
                     return 0;
                 case "--configure":
-                    if(args.Length<2)throw new ArgumentException("--configure <bind IP> [allowed client IPs...]");
+                    if(args.Length<2)throw new ArgumentException("--configure <comma-separated local IPs|*> [client IPs/CIDRs/netmasks|*]");
                     var old=Config.Load(validateNetwork:false);
                     NetworkSettings.Apply(args[1],old.Port,old.AllowPublicNetwork,args.Skip(2));
                     return 0;
                 case "--configure-network":
-                    if(args.Length<4||(args[3]!="private"&&args[3]!="all"))throw new ArgumentException("--configure-network <local IP> <port> <private|all> [client IPs...]");
+                    if(args.Length<4||(args[3]!="private"&&args[3]!="all"))throw new ArgumentException("--configure-network <comma-separated local IPs|*> <port> <private|all> [client IPs/CIDRs/netmasks|*]");
                     NetworkSettings.Apply(args[1],int.Parse(args[2]),args[3]=="all",args.Skip(4));
                     return 0;
                 case "--remove-firewall":
@@ -156,16 +156,14 @@ internal sealed class WindowsService:ServiceBase
     protected override void OnStart(string[] args)
     {
         var config=Config.Load();
-        var bind=NetworkPolicy.Parse(config.BindAddress);
-        if(!IPAddress.IsLoopback(bind))
+        var deadline=DateTime.UtcNow.AddSeconds(45);
+        while(true)
         {
-            var deadline=DateTime.UtcNow.AddSeconds(45);
-            while(!NetworkPolicy.Interfaces().Any(i=>i.Address.Equals(bind)))
-            {
-                if(DateTime.UtcNow>=deadline)throw new IOException($"Selected local IP {bind} is not assigned. Reconfigure the network binding.");
-                RequestAdditionalTime(15000);
-                Thread.Sleep(1000);
-            }
+            var missing=NetworkPolicy.MissingAddresses(config);
+            if(missing.Length==0)break;
+            if(DateTime.UtcNow>=deadline)throw new IOException("Selected local IPs unavailable: "+string.Join(", ",missing.Select(a=>a.ToString())));
+            RequestAdditionalTime(15000);
+            Thread.Sleep(1000);
         }
         NetworkSettings.SyncFirewall(config);
         stop=new();
