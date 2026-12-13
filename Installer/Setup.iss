@@ -22,6 +22,7 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Icons]
 Name: "{group}\iSCSI Bridge tray"; Filename: "{app}\Tray\IscsiTargetsTray.exe"
 Name: "{group}\Manage device mappings"; Filename: "{app}\Tray\IscsiTargetsTray.exe"; Parameters: "--manage"
+Name: "{group}\Network and firewall settings"; Filename: "{app}\Tray\IscsiTargetsTray.exe"; Parameters: "--network"
 Name: "{group}\Configure and list targets"; Filename: "powershell.exe"; Parameters: "-NoExit -ExecutionPolicy Bypass -File ""{app}\Manage.ps1"""
 [Run]
 Filename: "{sys}\icacls.exe"; Parameters: """{commonappdata}\IscsiTargets"" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F"; Flags: runhidden; StatusMsg: "Securing configuration..."
@@ -31,6 +32,7 @@ Filename: "{sys}\sc.exe"; Parameters: "description IscsiTargets ""Exports eligib
 Filename: "{sys}\sc.exe"; Parameters: "start IscsiTargets"; Flags: runhidden
 Filename: "{app}\Tray\IscsiTargetsTray.exe"; Description: "Start iSCSI Bridge tray"; Flags: postinstall nowait runasoriginaluser skipifsilent
 [UninstallRun]
+Filename: "{app}\IscsiTargets.exe"; Parameters: "--remove-firewall"; Flags: runhidden; RunOnceId: "RemoveManagedFirewall"
 Filename: "{sys}\sc.exe"; Parameters: "stop IscsiTargets"; Flags: runhidden; RunOnceId: "StopService"
 Filename: "{sys}\sc.exe"; Parameters: "delete IscsiTargets"; Flags: runhidden; RunOnceId: "DeleteService"
 [Code]

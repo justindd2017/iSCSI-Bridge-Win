@@ -65,7 +65,19 @@ The original physical device remains visible locally. **Do not mount or operate 
 
 ### Separate initiator computer
 
-Use the management shortcut, option **2**, to set the target computer's dedicated storage-network IP and the allowed initiator IP addresses. This restarts the service, so disconnect clients first. Create a Windows Firewall inbound TCP rule for port 3260 (or the configured port), scoped to the authorized initiator addresses. On the client, add the target host's IP as the discovery portal.
+Open the tray menu **Network and firewall settings** (administrator approval required). Select the specific active local interface/IP, enter the TCP port (3260 by default), and enter each authorized remote initiator IP. Apply after unmounting and disconnecting all iSCSI clients; the running service restarts to apply the configuration. The service listens on the selected IP and the corresponding IPv4/IPv6 loopback address. It does not listen on wildcard addresses. Configure a static IP or DHCP reservation; if the selected IP changes, select it again.
+
+The application creates and maintains its own Windows Firewall inbound TCP allow rule, restricted to the service executable, selected local IP, configured port and exact authorized remote addresses. Domain and Private profiles are enabled by default; explicitly check the Public profile option for trusted isolated storage networks classified Public. It never disables the firewall, opens arbitrary ports, or modifies unrelated rules. A local-only or empty remote selection removes the managed rule. Uninstall removes it. Group Policy, other explicit block rules, or disabled local rule merging can still prevent remote connectivity. If a legacy wildcard address is configured, select a concrete local IP before restarting.
+
+The elevated command-line equivalent is:
+
+    IscsiTargets.exe --configure-network 192.168.10.50 3260 private 192.168.10.100
+
+Replace example addresses with actual host and initiator IPs; use all instead of private only if the Public profile is deliberately allowed. The existing management script option 2 also configures the firewall. Settings persist in config.json. From the remote Windows host, test the TCP endpoint:
+
+    Test-NetConnection 192.168.10.50 -Port 3260
+
+Then add the selected IP and port as a discovery portal in Windows iSCSI Initiator. Check the tray device mappings if the portal connects but no targets are listed.
 
 The default bind address is loopback only. There is no CHAP or encryption; IP allowlisting is not authentication. Do not expose the service to the Internet or an untrusted network.
 

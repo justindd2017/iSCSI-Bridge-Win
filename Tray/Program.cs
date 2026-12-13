@@ -10,27 +10,28 @@ internal static class Program
     static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        if(args.Contains("--manage"))
+        if(args.Contains("--manage")||args.Contains("--network"))
         {
             using var identity=WindowsIdentity.GetCurrent();
             if(!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
             {
-                LaunchManager();return;
+                LaunchManager(args.Contains("--network")?"--network":"--manage");return;
             }
             using var mutex=new Mutex(true,@"Local\IscsiTargetsMappingManager",out bool first);
             if(!first){MessageBox.Show("The device mapping manager is already open.");return;}
-            Application.Run(new MappingForm());
+            if(args.Contains("--network"))Application.Run(new NetworkForm());
+            else Application.Run(new MappingForm());
             return;
         }
         using var trayMutex=new Mutex(true,@"Local\IscsiTargetsTray",out bool unique);
         if(!unique)return;
         Application.Run(new TrayContext());
     }
-    internal static void LaunchManager()
+    internal static void LaunchManager(string mode="--manage")
     {
         try
         {
-            Process.Start(new ProcessStartInfo(Environment.ProcessPath!,"--manage"){UseShellExecute=true,Verb="runas"});
+            Process.Start(new ProcessStartInfo(Environment.ProcessPath!,mode){UseShellExecute=true,Verb="runas"});
         }
         catch(System.ComponentModel.Win32Exception e)when(e.NativeErrorCode==1223){}
         catch(Exception e){MessageBox.Show(e.Message,"iSCSI Bridge",MessageBoxButtons.OK,MessageBoxIcon.Error);}
@@ -46,6 +47,7 @@ internal sealed class TrayContext:ApplicationContext
     {
         menu.Items.Add(status);
         menu.Items.Add("Manage device mappings…",null,(_,_)=>Program.LaunchManager());
+        menu.Items.Add("Network and firewall settings…",null,(_,_)=>Program.LaunchManager("--network"));
         menu.Items.Add("Open Windows iSCSI Initiator",null,(_,_)=>{
             try{Process.Start(new ProcessStartInfo("iscsicpl.exe"){UseShellExecute=true});}
             catch(Exception e){MessageBox.Show(e.Message);}

@@ -1,0 +1,35 @@
+using System.Net;
+using System.Text.Json;
+
+namespace IscsiTargets;
+internal sealed class Config
+{
+    public string BindAddress {get;set;}="127.0.0.1";
+    public int Port {get;set;}=3260;
+    public bool AllowPublicNetwork {get;set;}=false;
+    public string[] AllowedClients {get;set;}=[];
+    public int IdleProbeSeconds {get;set;}=30;
+    public int ProbeTimeoutSeconds {get;set;}=15;
+    public int IoTimeoutSeconds {get;set;}=30;
+    public bool TraceScsi {get;set;}=false;
+    public string[] DisabledTargets {get;set;}=[];
+    public static string DirectoryPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"IscsiTargets");
+    public static string FilePath=>Path.Combine(DirectoryPath,"config.json");
+    public static Config Load()
+    {
+        var c=File.Exists(FilePath)?JsonSerializer.Deserialize<Config>(File.ReadAllText(FilePath))??throw new IOException("Empty config"):new Config();
+        if(!IPAddress.TryParse(c.BindAddress,out _)||c.Port<1||c.Port>65535||
+            c.IdleProbeSeconds<1||c.IdleProbeSeconds>3600||c.ProbeTimeoutSeconds<1||c.ProbeTimeoutSeconds>300||
+            c.IoTimeoutSeconds<1||c.IoTimeoutSeconds>3600||c.AllowedClients==null||c.DisabledTargets==null||c.AllowedClients.Any(a=>!IPAddress.TryParse(a,out _)))
+            throw new IOException("Invalid configuration");
+        NetworkPolicy.Validate(c);
+        return c;
+    }
+    public static void Save(Config c)
+    {
+        Directory.CreateDirectory(DirectoryPath);
+        string tmp=FilePath+".tmp";
+        File.WriteAllText(tmp,JsonSerializer.Serialize(c,new JsonSerializerOptions{WriteIndented=true}));
+        File.Move(tmp,FilePath,true);
+    }
+}

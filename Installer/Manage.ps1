@@ -21,10 +21,15 @@ while ($true) {
             '2' {
                 $bind = Read-Host 'Local bind IP (127.0.0.1 for local only)'
                 $clients = (Read-Host 'Allowed remote IP addresses, separated by spaces') -split '\s+' | Where-Object { $_ }
-                & $exe --configure $bind @clients
-                if ($LASTEXITCODE -ne 0) { throw 'Configuration failed' }
-                Restart-Service IscsiTargets
-                Write-Host 'For remote use, create a TCP 3260 inbound firewall rule scoped to those client IPs.'
+                $port = Read-Host 'TCP port (default 3260)'
+                if (-not $port) { $port = '3260' }
+                $profile = Read-Host 'Allow listed clients on Public profile too? (y/N)'
+                $scope = if ($profile -eq 'y') { 'all' } else { 'private' }
+                Write-Warning 'This restarts a running service. Unmount filesystems and disconnect all initiators first.'
+                if ((Read-Host 'Continue? (y/N)') -eq 'y') {
+                    & $exe --configure-network $bind $port $scope @clients
+                    if ($LASTEXITCODE -ne 0) { throw 'Configuration failed' }
+                }
             }
             '3' { Start-Service IscsiTargets }
             '4' { Stop-Service IscsiTargets }

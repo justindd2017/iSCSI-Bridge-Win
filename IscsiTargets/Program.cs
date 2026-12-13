@@ -3,35 +3,6 @@ using System.Text.Json;
 using System.Net;
 
 namespace IscsiTargets;
-internal sealed class Config
-{
-    public string BindAddress {get;set;}="127.0.0.1";
-    public int Port {get;set;}=3260;
-    public string[] AllowedClients {get;set;}=[];
-    public int IdleProbeSeconds {get;set;}=30;
-    public int ProbeTimeoutSeconds {get;set;}=15;
-    public int IoTimeoutSeconds {get;set;}=30;
-    public bool TraceScsi {get;set;}=false;
-    public string[] DisabledTargets {get;set;}=[];
-    public static string DirectoryPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"IscsiTargets");
-    public static string FilePath=>Path.Combine(DirectoryPath,"config.json");
-    public static Config Load()
-    {
-        var c=File.Exists(FilePath)?JsonSerializer.Deserialize<Config>(File.ReadAllText(FilePath))??throw new IOException("Empty config"):new Config();
-        if(!IPAddress.TryParse(c.BindAddress,out _)||c.Port<1||c.Port>65535||
-            c.IdleProbeSeconds<1||c.IdleProbeSeconds>3600||c.ProbeTimeoutSeconds<1||c.ProbeTimeoutSeconds>300||
-            c.IoTimeoutSeconds<1||c.IoTimeoutSeconds>3600||c.AllowedClients==null||c.DisabledTargets==null||c.AllowedClients.Any(a=>!IPAddress.TryParse(a,out _)))
-            throw new IOException("Invalid configuration");
-        return c;
-    }
-    public static void Save(Config c)
-    {
-        Directory.CreateDirectory(DirectoryPath);
-        string tmp=FilePath+".tmp";
-        File.WriteAllText(tmp,JsonSerializer.Serialize(c,new JsonSerializerOptions{WriteIndented=true}));
-        File.Move(tmp,FilePath,true);
-    }
-}
 internal static class Program
 {
     static readonly object LogLock=new();
@@ -71,12 +42,15 @@ internal static class Program
                     return 0;
                 case "--configure":
                     if(args.Length<2)throw new ArgumentException("--configure <bind IP> [allowed client IPs...]");
-                    var c=Config.Load();
-                    c.BindAddress=IPAddress.Parse(args[1]).ToString();
-                    c.AllowedClients=args.Skip(2).Select(a=>IPAddress.Parse(a).ToString()).Distinct().ToArray();
-                    Config.Save(c);
-                    Console.WriteLine("Saved configuration. Restart IscsiTargets service to apply.");
+                    var old=Config.Load();
+                    NetworkSettings.Apply(args[1],old.Port,old.AllowPublicNetwork,args.Skip(2));
                     return 0;
+                case "--configure-network":
+                    if(args.Length<4||(args[3]!="private"&&args[3]!="all"))throw new ArgumentException("--configure-network <local IP> <port> <private|all> [client IPs...]");
+                    NetworkSettings.Apply(args[1],int.Parse(args[2]),args[3]=="all",args.Skip(4));
+                    return 0;
+                case "--remove-firewall":
+                    NetworkSettings.RemoveFirewall();return 0;
                 case "--init":
                     if(!File.Exists(Config.FilePath))Config.Save(new());
                     return 0;
@@ -157,6 +131,8 @@ internal static class Program
                     Console.WriteLine("Exclusive acquisition, rejection and release socket self-tests passed");
                     TargetServer.TestIdleTimeout().GetAwaiter().GetResult();
                     Console.WriteLine("Idle heartbeat and timeout release tests passed for tape, disk and changer");
+                    NetworkPolicy.Test();
+                    Console.WriteLine("Network binding and exact client/firewall scope tests passed");
                     MappingStore.Test();
                     TargetServer.TestMappingRevocation().GetAwaiter().GetResult();
                     Console.WriteLine("Registry mapping persistence and live revocation self-tests passed");
@@ -166,7 +142,7 @@ internal static class Program
                 case null:
                     ServiceBase.Run(new WindowsService());return 0;
                 default:
-                    Console.Error.WriteLine("Options: --list, --diagnose, --configure, --trace on|off, --init, --console, --self-test");return 2;
+                    Console.Error.WriteLine("Options: --list, --diagnose, --configure, --configure-network, --remove-firewall, --trace on|off, --init, --console, --self-test");return 2;
             }
         }
         catch(Exception ex){Log(ex.ToString());Console.Error.WriteLine(ex);return 1;}
@@ -180,6 +156,7 @@ internal sealed class WindowsService:ServiceBase
     protected override void OnStart(string[] args)
     {
         var config=Config.Load();
+        NetworkSettings.SyncFirewall(config);
         stop=new();
         worker=new TargetServer(config).Run(stop.Token);
         if(worker.IsCompleted)worker.GetAwaiter().GetResult();

@@ -10,5 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../IscsiTargets/MappingStore.cs" Link="MappingStore.cs" />
+    <Compile Include="../IscsiTargets/Config.cs" Link="Config.cs" />
+    <Compile Include="../IscsiTargets/NetworkPolicy.cs" Link="NetworkPolicy.cs" />
   </ItemGroup>
 </Project>

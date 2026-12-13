@@ -46,34 +46,57 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
     int nextSession=0;
     public async Task Run(CancellationToken ct)
     {
-        var listener=new TcpListener(IPAddress.Parse(config.BindAddress),config.Port);
-        listener.Start();
+        var listeners=new List<TcpListener>();
         using var lifetime=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        List<Task> sessions=[];
-        Task inventory=testDevices==null?Task.Run(()=>InventoryLoop(lifetime.Token)):Task.CompletedTask;
-        Program.Log($"Listening on {listener.LocalEndpoint}");
+        var sessions=new List<Task>();
+        object gate=new();
+        Task inventory=Task.CompletedTask;
+        async Task Accept(TcpListener listener)
+        {
+            try
+            {
+                while(!lifetime.IsCancellationRequested)
+                {
+                    var client=await listener.AcceptTcpClientAsync(lifetime.Token);
+                    var remote=((IPEndPoint)client.Client.RemoteEndPoint!).Address;
+                    if(!NetworkPolicy.ClientAllowed(config,remote)||!slots.Wait(0))
+                    {Program.Log($"Connection refused from {remote}: client not allowed or session limit reached");client.Dispose();continue;}
+                    lock(gate)
+                    {
+                        sessions.RemoveAll(t=>t.IsCompleted);
+                        sessions.Add(Task.Run(async()=>
+                        {
+                            using(client)
+                            try{await Session(client,lifetime.Token);}
+                            catch(Exception ex){Program.Log("Session: "+ex.Message);}
+                            finally{slots.Release();}
+                        }));
+                    }
+                }
+            }
+            catch(OperationCanceledException)when(lifetime.IsCancellationRequested){}
+            catch{lifetime.Cancel();throw;}
+        }
         try
         {
-            while(!ct.IsCancellationRequested)
+            foreach(var address in NetworkPolicy.ListenAddresses(config))
             {
-                var client=await listener.AcceptTcpClientAsync(ct);
-                var remote=((IPEndPoint)client.Client.RemoteEndPoint!).Address;
-                if(!(IPAddress.IsLoopback(remote)||config.AllowedClients.Contains(remote.ToString()))||!slots.Wait(0))
-                {Program.Log($"Connection refused from {remote}: client not allowed or session limit reached");client.Dispose();continue;}
-                sessions.RemoveAll(t=>t.IsCompleted);
-                sessions.Add(Task.Run(async()=>
-                {
-                    using(client)
-                    try { await Session(client,lifetime.Token); }
-                    catch(Exception ex) { Program.Log("Session: "+ex.Message); }
-                    finally {slots.Release();}
-                }));
+                var listener=new TcpListener(address,config.Port);
+                listeners.Add(listener);
+                listener.Server.ExclusiveAddressUse=true;
+                if(address.AddressFamily==AddressFamily.InterNetworkV6)listener.Server.DualMode=false;
+                listener.Start();
+                Program.Log($"Listening on {listener.LocalEndpoint}");
             }
+            inventory=testDevices==null?Task.Run(()=>InventoryLoop(lifetime.Token)):Task.CompletedTask;
+            await Task.WhenAll(listeners.Select(Accept));
         }
         finally
         {
-            listener.Stop();lifetime.Cancel();
-            await Task.WhenAll(sessions);
+            lifetime.Cancel();
+            foreach(var listener in listeners)listener.Stop();
+            Task[] active;lock(gate)active=sessions.ToArray();
+            await Task.WhenAll(active);
             await inventory;
         }
     }
