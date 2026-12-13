@@ -1,4 +1,4 @@
-# Installer-only helper; never uninstall/recreate an existing service during upgrade.
+# Installer-only helper. Preserve the existing SCM registration except for the one-time legacy name migration.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Prepare','Install','Resume','Uninstall')][string]$Mode,
@@ -123,7 +123,7 @@ function Get-StartupArgument($service) {
 function Set-Startup([string]$ServiceName,[string]$Startup) {
     Invoke-Checked (Join-Path $env:SystemRoot 'System32\sc.exe') @('config',$ServiceName,'start=',$Startup)
 }
-function Initialize-BridgeData {
+function Initialize-BridgeData([bool]$LegacyMigration) {
     $data=Join-Path $env:ProgramData $name
     $oldData=Join-Path $env:ProgramData $legacyName
     # Protect the new directory before copying any credentials or logs.
@@ -131,8 +131,8 @@ function Initialize-BridgeData {
         $acl=New-Object System.Security.AccessControl.DirectorySecurity
         $acl.SetAccessRuleProtection($true,$false)
         foreach ($sid in @('S-1-5-18','S-1-5-32-544')) {
-            $id=New-Object System.Security.Principal.SecurityIdentifier($sid)
-            $rule=New-Object System.Security.AccessControl.FileSystemAccessRule($id,'FullControl','ContainerInherit,ObjectInherit','None','Allow')
+            $id=[System.Security.Principal.SecurityIdentifier]::new($sid)
+            $rule=[System.Security.AccessControl.FileSystemAccessRule]::new($id,[System.Security.AccessControl.FileSystemRights]::FullControl,([System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit),[System.Security.AccessControl.PropagationFlags]::None,[System.Security.AccessControl.AccessControlType]::Allow)
             $acl.AddAccessRule($rule)
         }
         [void][IO.Directory]::CreateDirectory($data,$acl)
@@ -145,19 +145,21 @@ function Initialize-BridgeData {
         foreach ($file in @('config.json','service.log','service.log.old')) {
             $source=Join-Path $oldData $file
             $dest=Join-Path $data $file
-            if ((Test-Path -LiteralPath $source -PathType Leaf) -and -not (Test-Path -LiteralPath $dest)) {
+            if ((Test-Path -LiteralPath $source -PathType Leaf) -and ($LegacyMigration -or -not (Test-Path -LiteralPath $dest))) {
+                if ((Test-Path -LiteralPath $dest) -and ((Get-Item -LiteralPath $dest -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid destination configuration file.' }
                 if ((Get-Item -LiteralPath $source -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Invalid legacy configuration file.' }
-                Copy-Item -LiteralPath $source -Destination $dest
+                Copy-Item -LiteralPath $source -Destination $dest -Force
             }
         }
     }
-    # Only import the original selection if the new registry key has never been created.
-    # Preserve an explicit empty REG_MULTI_SZ and do not restore stale mappings on reinstall.
+    # The still-registered legacy service is authoritative on a migration retry.
+    # Otherwise import only when no new key exists, retaining explicit empty selections.
     $root=[Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine,[Microsoft.Win32.RegistryView]::Registry64)
     try {
         $newKey=$root.OpenSubKey('SOFTWARE\iSCSI-Bridge-Win')
-        if ($null -ne $newKey) { $newKey.Dispose() }
-        else {
+        $hadNewKey=$null -ne $newKey
+        if ($hadNewKey) { $newKey.Dispose() }
+        if ($LegacyMigration -or -not $hadNewKey) {
             $oldKey=$root.OpenSubKey('SOFTWARE\IscsiTargets')
             try {
                 $newKey=$root.CreateSubKey('SOFTWARE\iSCSI-Bridge-Win')
@@ -165,7 +167,7 @@ function Initialize-BridgeData {
                     if ($null -ne $oldKey -and 'EnabledTargets' -in $oldKey.GetValueNames()) {
                         if ($oldKey.GetValueKind('EnabledTargets') -ne [Microsoft.Win32.RegistryValueKind]::MultiString) { throw 'Invalid legacy device mappings.' }
                         $newKey.SetValue('EnabledTargets',[string[]]$oldKey.GetValue('EnabledTargets'),[Microsoft.Win32.RegistryValueKind]::MultiString)
-                    }
+                    } elseif ($LegacyMigration) { $newKey.DeleteValue('EnabledTargets',$false) }
                 } finally { $newKey.Dispose() }
             } finally { if ($null -ne $oldKey) { $oldKey.Dispose() } }
         }
@@ -202,11 +204,11 @@ try {
             if ($null -ne $service -and $service.State -ne 'Stopped') {
                 throw 'The existing service restarted during installation. Stop it and rerun Setup.'
             }
-            Initialize-BridgeData
+            $legacy=($null -ne $service -and $service.Name -eq $legacyName)
+            Initialize-BridgeData $legacy
             Invoke-Checked $exe @('--init')
             $previous=if (Test-Path -LiteralPath $state) { Get-Content -LiteralPath $state -Raw | ConvertFrom-Json } else { $null }
             $shouldStart=($null -eq $previous -or -not $previous.existed -or $previous.wasRunning)
-            $legacy=($null -ne $service -and $service.Name -eq $legacyName)
             if ($legacy) {
                 $startup=Get-StartupArgument $service
                 $dependents=@((Get-Service -Name $legacyName).DependentServices)
@@ -233,6 +235,7 @@ try {
                     throw $original
                 }
                 Remove-LegacyBinaries
+                Remove-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'IscsiTargetsTray' -ErrorAction SilentlyContinue
             } else {
                 if ($null -eq $service) {
                     New-Service -Name $name -BinaryPathName ('"'+$exe+'"') -DisplayName 'iSCSI-Bridge-Win' -Description 'Exports eligible local SCSI and SAS devices over iSCSI.' -StartupType Automatic | Out-Null

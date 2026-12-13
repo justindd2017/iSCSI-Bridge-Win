@@ -15,12 +15,12 @@ SolidCompression=yes
 CloseApplications=yes
 RestartApplications=no
 UsePreviousAppDir=yes
+UsePreviousGroup=no
 [Files]
 Source: "Service-Lifecycle.ps1"; Flags: dontcopy noencryption
 Source: "Service-Lifecycle.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Registry]
-Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "IscsiTargetsTray"; Flags: deletevalue
 Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "iSCSI-Bridge-Win-Tray"; ValueData: """{app}\Tray\iSCSI-Bridge-Win-Tray.exe"""; Flags: uninsdeletevalue
 [Icons]
 Name: "{group}\iSCSI-Bridge-Win tray"; Filename: "{app}\Tray\iSCSI-Bridge-Win-Tray.exe"

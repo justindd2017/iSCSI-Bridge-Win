@@ -30,7 +30,7 @@ internal static class NetworkSettings
         {
             dynamic policy=Com("HNetCfg.FwPolicy2");
             policy.Rules.Remove(RuleName);
-        policy.Rules.Remove(LegacyRuleName);
+            policy.Rules.Remove(LegacyRuleName);
             RunIpsec(c);
             if(c.Security.IpsecMode!="Off"||scope.Length==0)return; // loopback/empty authorization: no inbound allow rule
             dynamic rule=Com("HNetCfg.FWRule");
