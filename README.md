@@ -88,7 +88,17 @@ From the remote Windows host:
 
 Then add the selected IP and port as a discovery portal. The iSCSI discovery response brackets IPv6 addresses. Check tray device mappings if the portal connects but no targets are listed.
 
-The default bind address is loopback only. There is no CHAP or encryption; IP allowlisting is not authentication. Do not expose the service to the Internet or an untrusted network.
+The default bind address is loopback only. IP allowlisting alone is not authentication. Do not expose the service to the Internet.
+
+### CHAP and IPsec (Windows Initiator)
+
+Open Network and firewall settings without elevation; the saved CHAP and IPsec modes are visible. Edit CHAP / IPsec requests elevation only for editing credentials and applying privileged changes.
+
+- None, OneWay and Mutual CHAP (RFC 7143, algorithm 5) are supported. Configure a forward CHAP username and a 12–15 printable ASCII secret. Mutual requires a separate reverse username and different reverse secret. On the Windows initiator, select Advanced on the target connection, enable CHAP, enter the forward name/secret, and for mutual authentication configure the reverse secret in Configuration → CHAP and enable mutual authentication. Configure matching discovery CHAP in Add Target Portal → Advanced if discovery authentication is required. Unauthenticated discovery is the default even when normal-session CHAP is enabled.
+- IPsec Off, Psk (IKEv1 PSK) or SystemPolicy (Windows default machine authentication policy) are supported as independent options. Psk creates scoped native Windows transport IPsec policy and encrypted/authenticated inbound firewall rules, with ESP AES256/SHA256 or AES128/SHA1 proposals. Enter the matching key in Windows iSCSI Initiator Configuration → IPsec, select IPsec when adding the portal, or configure matching Windows IPsec connection-security policy on the initiator. SystemPolicy requires compatible domain/certificate or other Windows machine authentication on both hosts. No iSCSI payload encryption or TLS extension is invented.
+- Credentials are stored in the private administrator/SYSTEM-only config.json (not in the readable registry projection or process arguments). Windows IPsec PSK policy can store PSKs in plaintext; prefer machine authentication when available. Do not disclose config.json or export policy without protecting it.
+- Required IPsec creates scoped inbound/outbound Require rules and an encryption-required firewall allow rule; existing domain policies and firewall settings can interfere. Validate with Get-NetIPsecQuickModeSA and a negative plaintext connection test. Loopback is not an encrypted network path. Uninstall removes the bridge's own rules and sets.
+- Authentication is required before claiming a device. Applying security restarts the service; disconnect initiators first. Actual Windows CHAP/mutual and IPsec interoperability must be tested on hardware before use.
 
 ### Target names and device identity
 

@@ -58,6 +58,10 @@ internal static class Program
                     MappingStore.ApplySelection(args[1],args.Skip(2));
                     Console.WriteLine("Device mappings saved.");
                     return 0;
+                case "--configure-security-stdin":
+                    var update=JsonSerializer.Deserialize<SecurityUpdate>(Console.In.ReadToEnd())??throw new ArgumentException("Missing security settings.");
+                    NetworkSettings.ApplySecurity(update);
+                    return 0;
                 case "--remove-firewall":
                     NetworkSettings.RemoveFirewall();return 0;
                 case "--init":
@@ -141,6 +145,8 @@ internal static class Program
                     Console.WriteLine("Exclusive acquisition, rejection and release socket self-tests passed");
                     TargetServer.TestIdleTimeout().GetAwaiter().GetResult();
                     Console.WriteLine("Idle heartbeat and timeout release tests passed for tape, disk and changer");
+                    ChapLogin.Test();
+                    Console.WriteLine("CHAP challenge, mutual authentication and downgrade rejection tests passed");
                     NetworkPolicy.Test();
                     TargetServer.TestNetworkListeners().GetAwaiter().GetResult();
                     Console.WriteLine("Network binding and exact client/firewall scope tests passed");
@@ -168,7 +174,7 @@ internal sealed class WindowsService:ServiceBase
     {
         var config=Config.Load(validateNetwork:false);
         MappingStore.PublishNetwork(config);
-        NetworkPolicy.Validate(config);
+        NetworkPolicy.Validate(config);config.Security.Validate();
         var deadline=DateTime.UtcNow.AddSeconds(45);
         while(true)
         {
@@ -178,6 +184,7 @@ internal sealed class WindowsService:ServiceBase
             RequestAdditionalTime(15000);
             Thread.Sleep(1000);
         }
+        RequestAdditionalTime(90000);
         NetworkSettings.SyncFirewall(config);
         stop=new();
         worker=new TargetServer(config).Run(stop.Token);

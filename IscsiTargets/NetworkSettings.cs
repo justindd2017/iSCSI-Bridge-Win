@@ -18,16 +18,18 @@ internal static class NetworkSettings
         Admin();
         dynamic policy=Com("HNetCfg.FwPolicy2");
         policy.Rules.Remove(RuleName);
+        RunIpsec(null);
     }
     internal static void SyncFirewall(Config c)
     {
-        NetworkPolicy.Validate(c);
+        NetworkPolicy.Validate(c);c.Security.Validate();
         var scope=NetworkPolicy.RemoteScope(c);
         try
         {
             dynamic policy=Com("HNetCfg.FwPolicy2");
             policy.Rules.Remove(RuleName);
-            if(scope.Length==0)return; // loopback/empty authorization: no inbound allow rule
+            RunIpsec(c);
+            if(c.Security.IpsecMode!="Off"||scope.Length==0)return; // loopback/empty authorization: no inbound allow rule
             dynamic rule=Com("HNetCfg.FWRule");
             rule.Name=RuleName;
             rule.Description="Managed by iSCSI Bridge. Configured local IPs, TCP port and authorized remote initiator scope.";
@@ -49,23 +51,45 @@ internal static class NetworkSettings
         catch(Exception ex)
         {
             Program.Log("Firewall configuration failed: "+ex.Message);
-            if(scope.Length!=0)throw new IOException("Cannot configure Windows Firewall for remote iSCSI. Check firewall service and policy.",ex);
+            if(scope.Length!=0||c.Security.IpsecMode!="Off")throw new IOException("Cannot configure Windows Firewall for remote iSCSI. Check firewall service and policy.",ex);
             // Local-only listening remains safe if the firewall service is unavailable.
         }
+    }
+    static void RunIpsec(Config? c)
+    {
+        // Secrets are passed via redirected stdin, never arguments, output or a temp file.
+        var script=Path.Combine(AppContext.BaseDirectory,"Configure-Ipsec.ps1");
+        var psi=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"))
+        {UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
+        foreach(var arg in new[]{"-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",script})psi.ArgumentList.Add(arg);
+        using var process=Process.Start(psi)??throw new IOException("Cannot start IPsec policy helper.");
+        var stdout=process.StandardOutput.ReadToEndAsync();var stderr=process.StandardError.ReadToEndAsync();
+        var scope=c==null?Array.Empty<string>():NetworkPolicy.RemoteScope(c);
+        var payload=new{mode=c?.Security.IpsecMode??"Off",key=c?.Security.IpsecKey??"",
+            local=c==null?"*":NetworkPolicy.LocalScope(c),remote=scope,port=c?.Port??3260,
+            publicProfile=c?.AllowPublicNetwork??false,program=Environment.ProcessPath};
+        process.StandardInput.Write(System.Text.Json.JsonSerializer.Serialize(payload));process.StandardInput.Close();
+        if(!process.WaitForExit(60000)){process.Kill(true);throw new IOException("IPsec policy helper timed out.");}
+        // Do not print command output: Windows diagnostics can contain authentication data.
+        _=stdout.GetAwaiter().GetResult();_=stderr.GetAwaiter().GetResult();
+        if(process.ExitCode!=0)throw new IOException("Windows IPsec/firewall policy update failed; check NetSecurity and IPsec services.");
+    }
+    internal static void ApplySecurity(SecurityUpdate update)
+    {
+        Admin();
+        if(update.Options==null)throw new ArgumentException("Missing security configuration.");
+        update.Options.Validate();
+        ApplyCore((old,next)=>{
+            if(old.Security.Revision()!=update.Revision)throw new IOException("Security settings changed. Reopen settings.");
+            next.Security=update.Options;
+        });
     }
     internal static void Apply(string bind,int port,bool publicProfile,IEnumerable<string> clients,string? expectedRevision=null)
     {
         Admin();
-        using var mutex=new Mutex(false,@"Global\IscsiTargetsNetworkSettings");
-        bool locked=false;
-        try
-        {
-            try{locked=mutex.WaitOne(TimeSpan.FromSeconds(5));}catch(AbandonedMutexException){locked=true;}
-            if(!locked)throw new IOException("Another network configuration is in progress.");
-            var old=Config.Load(validateNetwork:false);
+        ApplyCore((old,next)=>{
             if(expectedRevision!=null&&NetworkView.From(old).Token()!=expectedRevision)
                 throw new IOException("Network settings changed. Refresh before applying.");
-            var next=Config.Load(validateNetwork:false);
             next.BindAllInterfaces=bind=="*";
             next.BindAddresses=next.BindAllInterfaces?[]:bind.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).Select(a=>NetworkPolicy.Parse(a).ToString()).Distinct().ToArray();
             next.BindAddress=next.BindAddresses.FirstOrDefault()??"127.0.0.1";
@@ -74,6 +98,20 @@ internal static class NetworkSettings
             next.AllowAnyClient=supplied.Contains("*");
             if(next.AllowAnyClient&&supplied.Length!=1)throw new ArgumentException("Use * alone for any initiator.");
             next.AllowedClients=next.AllowAnyClient?[]:supplied.Select(a=>NetworkPolicy.ParseClient(a).Canonical).Distinct().ToArray();
+        });
+    }
+    static void ApplyCore(Action<Config,Config> change)
+    {
+        using var mutex=new Mutex(false,@"Global\IscsiTargetsNetworkSettings");
+        bool locked=false;
+        try
+        {
+            try{locked=mutex.WaitOne(TimeSpan.FromSeconds(5));}catch(AbandonedMutexException){locked=true;}
+            if(!locked)throw new IOException("Another network configuration is in progress.");
+            var old=Config.Load(validateNetwork:false);
+            var next=Config.Load(validateNetwork:false);
+            change(old,next);
+            next.Security.Validate();
             NetworkPolicy.Validate(next);
             var missing=NetworkPolicy.MissingAddresses(next);
             if(missing.Length!=0)throw new IOException("Selected IPs are not currently assigned to active local interfaces: "+string.Join(", ",missing.Select(a=>a.ToString())));

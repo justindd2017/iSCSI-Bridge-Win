@@ -10,6 +10,11 @@ internal static class Program
     static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        if(args.FirstOrDefault()=="--security-edit")
+        {
+            if(!PrivilegedApply.IsAdmin()){Program.LaunchSecurity();return 0;}
+            Application.Run(new SecurityForm());return 0;
+        }
         if(args.FirstOrDefault()=="--apply")return PrivilegedApply.RunHelper(args.Skip(1).ToArray());
         if(args.Contains("--manage")||args.Contains("--network"))
         {
@@ -23,6 +28,17 @@ internal static class Program
         if(!unique)return 0;
         Application.Run(new TrayContext());
         return 0;
+    }
+    internal static void LaunchSecurity()
+    {
+        try
+        {
+            var psi=new ProcessStartInfo(Environment.ProcessPath!,"--security-edit"){UseShellExecute=true};
+            if(!PrivilegedApply.IsAdmin())psi.Verb="runas";
+            Process.Start(psi);
+        }
+        catch(System.ComponentModel.Win32Exception e)when(e.NativeErrorCode==1223){}
+        catch(Exception e){MessageBox.Show(e.Message,"iSCSI Bridge",MessageBoxButtons.OK,MessageBoxIcon.Error);}
     }
     internal static void LaunchManager(string mode="--manage")
     {

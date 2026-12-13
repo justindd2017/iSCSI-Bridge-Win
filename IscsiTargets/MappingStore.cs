@@ -10,9 +10,9 @@ internal record MappingInventory(DateTimeOffset Updated,MappingRow[] Devices);
 
 // Public read-only projection; never serialize the private configuration here.
 internal record NetworkView(string BindAddress,string[]? BindAddresses,bool BindAllInterfaces,int Port,
-    bool AllowAnyClient,string[] AllowedClients,bool AllowPublicNetwork)
+    bool AllowAnyClient,string[] AllowedClients,bool AllowPublicNetwork,string ChapMode="None",bool AuthenticateDiscovery=false,string IpsecMode="Off")
 {
-    internal static NetworkView From(Config c)=>new(c.BindAddress,c.BindAddresses,c.BindAllInterfaces,c.Port,c.AllowAnyClient,c.AllowedClients,c.AllowPublicNetwork);
+    internal static NetworkView From(Config c)=>new(c.BindAddress,c.BindAddresses,c.BindAllInterfaces,c.Port,c.AllowAnyClient,c.AllowedClients,c.AllowPublicNetwork,c.Security.ChapMode,c.Security.AuthenticateDiscovery,c.Security.IpsecMode);
     internal string Token()=>Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(this)));
 }
 internal static class MappingStore

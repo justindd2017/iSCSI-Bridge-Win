@@ -28,7 +28,7 @@ try {
         }
     }
     # Parse shipped scripts without executing administrative or registry operations.
-    foreach ($script in @('.\Installer\Manage.ps1','.\Installer\Configure-LtfsInitiator.ps1','.\Local-Build.ps1','.\Local-Release.ps1')) {
+    foreach ($script in @('.\Installer\Manage.ps1','.\Installer\Configure-LtfsInitiator.ps1','.\Installer\Configure-Ipsec.ps1','.\Local-Build.ps1','.\Local-Release.ps1')) {
         $tokens = $null
         $errors = $null
         $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path,[ref]$tokens,[ref]$errors)
@@ -43,7 +43,7 @@ try {
     dotnet publish .\Tray\IscsiTargetsTray.csproj -c $Configuration -r win-x64 --self-contained true -o publish\Tray
     if ($LASTEXITCODE) { throw 'Tray publish failed' }
     if (!(Test-Path .\publish\Tray\IscsiTargetsTray.exe)) { throw 'Missing tray executable' }
-    Copy-Item .\Installer\Manage.ps1,.\Installer\Configure-LtfsInitiator.ps1 .\publish\
+    Copy-Item .\Installer\Manage.ps1,.\Installer\Configure-LtfsInitiator.ps1,.\Installer\Configure-Ipsec.ps1 .\publish\
     & $InnoSetupPath .\Installer\Setup.iss
     if ($LASTEXITCODE) { throw 'Installer build failed' }
 } finally { Pop-Location }

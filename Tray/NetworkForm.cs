@@ -15,6 +15,7 @@ internal sealed class NetworkForm:Form
     readonly TextBox output=new(){ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill};
     readonly Button apply=new(){Text="Apply network settings",AutoSize=true};
     readonly Button reload=new(){Text="Refresh interfaces / settings",AutoSize=true};
+    readonly Button security=new(){Text="Edit CHAP / IPsec…",AutoSize=true};
     bool busy,loading;
     NetworkView? loadedView;
     public NetworkForm()
@@ -35,9 +36,10 @@ internal sealed class NetworkForm:Form
         var hint=new Label{Text="Examples: 192.168.1.20, 192.168.1.0/24, 192.168.1.0/255.255.255.0, fd00:1234::/64. Empty list denies remote clients. No CHAP/encryption. Applying restarts the service; unmount and disconnect first.",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};
         panel.Controls.Add(hint,0,6);panel.SetColumnSpan(hint,2);
         panel.Controls.Add(output,0,7);panel.SetColumnSpan(output,2);
-        var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft};buttons.Controls.Add(apply);buttons.Controls.Add(reload);panel.Controls.Add(buttons,0,8);panel.SetColumnSpan(buttons,2);
+        var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft};buttons.Controls.Add(apply);buttons.Controls.Add(reload);buttons.Controls.Add(security);panel.Controls.Add(buttons,0,8);panel.SetColumnSpan(buttons,2);
         Controls.Add(panel);
         reload.Click+=(_,_)=>LoadSettings();
+        security.Click+=(_,_)=>Program.LaunchSecurity();
         apply.Click+=async(_,_)=>await Apply();
         binding.ItemCheck+=(_,_)=>{if(!loading&&IsHandleCreated)BeginInvoke((Action)UpdateControls);};
         allInterfaces.CheckedChanged+=(_,_)=>UpdateControls();
@@ -52,6 +54,7 @@ internal sealed class NetworkForm:Form
         bool remote=allInterfaces.Checked||Selected().Any(c=>!IPAddress.IsLoopback(c.Address));
         allInterfaces.Enabled=!busy;binding.Enabled=!busy&&!allInterfaces.Checked;
         anyClient.Enabled=remote&&!busy;clients.Enabled=remote&&!busy&&!anyClient.Checked;publicNetwork.Enabled=remote&&!busy;
+        security.Enabled=!busy;
         apply.Enabled=!busy&&loadedView!=null&&(allInterfaces.Checked||Selected().Length>0);
     }
     void LoadSettings()
@@ -76,6 +79,7 @@ internal sealed class NetworkForm:Form
             publicNetwork.Checked=c.AllowPublicNetwork;
             output.Text=invalid&&!allInterfaces.Checked?"Legacy or invalid bind detected. Choose explicit addresses or All interfaces.":
                 "Saved settings loaded. Check the desired interface addresses; All interfaces includes future adapter/IP changes.";
+            output.AppendText(Environment.NewLine+$"CHAP: {c.ChapMode}; discovery CHAP: {c.AuthenticateDiscovery}; IPsec: {c.IpsecMode}. Use Edit CHAP / IPsec to change security.");
         }
         catch(Exception e){output.Text=e.Message;}
         finally{loading=false;UpdateControls();}

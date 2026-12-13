@@ -251,13 +251,20 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
         }
         try
         {
-            for(int round=0;round<8&&!full;round++)
+            ChapLogin? chap=null;
+            string? loginType=null,loginTarget=null,loginInitiator=null;
+            for(int round=0;round<12&&!full;round++)
             {
                 Pdu q=await Read();
                 if(q.Op!=3)throw new IOException("Expected login");
                 var keys=q.Keys();
-                if(keys.TryGetValue("SessionType",out string? type))discovery=type=="Discovery";
-                if(keys.TryGetValue("TargetName",out string? t))target=t;
+                bool changed=false;
+                if(keys.TryGetValue("SessionType",out string? type))
+                {changed|=loginType!=null&&loginType!=type;loginType??=type;discovery=loginType=="Discovery";}
+                if(keys.TryGetValue("TargetName",out string? t))
+                {changed|=loginTarget!=null&&loginTarget!=t;loginTarget??=t;target=loginTarget;}
+                if(keys.TryGetValue("InitiatorName",out string? initiator))
+                {changed|=loginInitiator!=null&&loginInitiator!=initiator;loginInitiator??=initiator;}
                 if(initialCmdSn==null){initialCmdSn=q.Get(24);exp=initialCmdSn.Value;}
                 ushort cid=BinaryPrimitives.ReadUInt16BigEndian(q.H.AsSpan(20,2));
                 connectionId??=cid;
@@ -273,7 +280,8 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
                 // CID is chosen by the initiator and need not be zero on a leading connection.
                 // Only a nonzero TSIH denotes a request to join/reinstate an existing session.
                 string? rejection=null;
-                if((flags&0x40)!=0)rejection="Login continuation not supported";
+                if(changed||(chap!=null&&loginType=="Discovery"&&!discovery))rejection="Login identity changed";
+                else if((flags&0x40)!=0)rejection="Login continuation not supported";
                 else if(q.H[3]!=0)rejection="Unsupported minimum protocol version";
                 else if(q.H[14]!=0||q.H[15]!=0)rejection="Existing-session login not supported";
                 else if(cid!=connectionId||!q.H.AsSpan(8,6).SequenceEqual(initialIsid))rejection="Login connection identity changed";
@@ -284,11 +292,13 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
                     rejection="Unsupported SessionType";
                 bool invalid=rejection!=null;
                 Program.Log($"Login request from {remote}: round={round}, CID={cid}, CSG={csg}, NSG={nsg}, transit={transit}, discovery={discovery}, target={target??"(none)"}, keys={string.Join(",",keys.Keys)}");
-                if(keys.TryGetValue("AuthMethod",out string? auth))
-                {
-                    if(!auth.Split(',').Contains("None")){invalid=true;rejection="Initiator does not offer AuthMethod=None";p.H[36]=2;p.H[37]=1;}
-                    else response.Add("AuthMethod=None");
-                }
+                // Freeze the session type on the first login PDU (omitted means Normal).
+                if(chap==null){loginType??="Normal";chap=new ChapLogin(config.Security,discovery);}
+                if(!invalid&&!chap.Process(csg,keys,response,ref transit))
+                {invalid=true;rejection="Authentication failed";p.H[36]=2;p.H[37]=1;response.Clear();}
+                if(!transit)p.H[1]=(byte)(p.H[1]&0x0c);
+                if(transit&&!chap.Complete)
+                {invalid=true;rejection="Authentication incomplete";p.H[36]=2;p.H[37]=1;response.Clear();}
                 foreach(var (k,v) in keys)
                 {
                     string? answer=k switch
@@ -301,7 +311,7 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
                         "ErrorRecoveryLevel"=>"0","DefaultTime2Wait"=>Math.Clamp(Parse(v,0),0,3600).ToString(),"DefaultTime2Retain"=>"0",
                         "IFMarker" or "OFMarker"=>"No","IFMarkInt" or "OFMarkInt"=>"Irrelevant",
                         "MaxRecvDataSegmentLength"=>null,
-                        "InitiatorName" or "InitiatorAlias" or "TargetName" or "SessionType" or "AuthMethod"=>null,
+                        "InitiatorName" or "InitiatorAlias" or "TargetName" or "SessionType" or "AuthMethod" or "CHAP_A" or "CHAP_I" or "CHAP_C" or "CHAP_N" or "CHAP_R"=>null,
                         _=>"NotUnderstood"
                     };
                     if(k=="MaxRecvDataSegmentLength")peerSegment=Math.Clamp(Parse(v,8192),512,Segment);
@@ -352,7 +362,7 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
                     }
                 }
                 if(invalid){if(p.H[36]==0){p.H[36]=2;p.H[37]=0;}p.H[1]=0;}
-                Program.Log($"Login response to {remote}: status={p.H[36]:X2}/{p.H[37]:X2}, flags={p.H[1]:X2}, StatSN={stat}, ExpCmdSN={exp}, reason={rejection??"accepted"}, keys={string.Join(",",response)}");
+                Program.Log($"Login response to {remote}: status={p.H[36]:X2}/{p.H[37]:X2}, flags={p.H[1]:X2}, StatSN={stat}, ExpCmdSN={exp}, reason={rejection??"accepted"}, keys={string.Join(",",response.Select(x=>x.Split('=',2)[0]))}");
                 if(response.Count>0)p.Text(response);
                 Seq(p);
                 await Send(p);

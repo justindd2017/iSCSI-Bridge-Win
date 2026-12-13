@@ -9,6 +9,7 @@ internal sealed class Config
     public bool BindAllInterfaces {get;set;}
     public bool AllowAnyClient {get;set;}
     public int Port {get;set;}=3260;
+    public SecurityOptions Security {get;set;}=new();
     public bool AllowPublicNetwork {get;set;}=false;
     public string[] AllowedClients {get;set;}=[];
     public int IdleProbeSeconds {get;set;}=30;
@@ -25,7 +26,8 @@ internal sealed class Config
             c.IdleProbeSeconds<1||c.IdleProbeSeconds>3600||c.ProbeTimeoutSeconds<1||c.ProbeTimeoutSeconds>300||
             c.IoTimeoutSeconds<1||c.IoTimeoutSeconds>3600||c.AllowedClients==null||c.DisabledTargets==null)
             throw new IOException("Invalid configuration");
-        if(validateNetwork)NetworkPolicy.Validate(c);
+        if(c.Security==null)throw new IOException("Missing security configuration");
+        if(validateNetwork){NetworkPolicy.Validate(c);c.Security.Validate();}
         return c;
     }
     public static void Save(Config c)
