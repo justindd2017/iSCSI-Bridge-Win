@@ -4,7 +4,7 @@ Run these commands in PowerShell on x64 Windows. The service and tray are built 
 
 ## One-time prerequisites
 
-Install recent Git for Windows with SHA-256 support, .NET 8 SDK, Inno Setup 6 and GitHub CLI. For example:
+Install recent Git for Windows with SHA-256 support, a .NET 8 or newer compatible stable SDK, Inno Setup 6 and GitHub CLI. If .NET 9 is already installed, the separate .NET 8 SDK installation is optional; the project still targets .NET 8 and restores the appropriate targeting/runtime packs. For example:
 
 ~~~powershell
 winget install --id Git.Git -e
