@@ -2,13 +2,13 @@
 
 A Windows 11 x64 service that exports physical SCSI/SAS devices over iSCSI, including LTO tape drives and medium changers. Uses native Windows SCSI pass-through rather than emulating a disk image.
 
-**Experimental — version 0.1b-dev (unreleased; tray device mapping).** Intended for trusted storage networks and testing. Do not use for irreplaceable data without validating the complete workflow.
+**Experimental — version 0.1b.** Intended for trusted storage networks and testing. Do not use for irreplaceable data without validating the complete workflow.
 
 ## Download and install
 
 Download an installer from the [Releases page](https://github.com/justindd2017/iSCSI-Bridge-Win/releases), or build the latest main branch locally using the [local Windows workflow](LOCAL-BUILD.md). Run IscsiTargets-Setup-x64.exe as administrator. GitHub Actions is manual-only on main while CI credits are exhausted.
 
-The installer is self-contained; Visual Studio, .NET SDK and Inno Setup are not required on the target computer. The 0.1a baseline remains available on its [release page](https://github.com/justindd2017/iSCSI-Bridge-Win/releases/tag/0.1a). Local development builds are generated in dist; the local release script publishes new tagged releases.
+The installer is self-contained; Visual Studio, .NET SDK and Inno Setup are not required on the target computer. The 0.1a baseline remains available on its [release page](https://github.com/justindd2017/iSCSI-Bridge-Win/releases/tag/0.1a). Local development builds are generated in dist; the local release script publishes new tagged releases. See [0.1b release notes](RELEASE-NOTES-0.1b.md).
 
 The installer creates the delayed-automatic LocalSystem service **IscsiTargets** (display name **iSCSI Targets Service**), starts it, and adds the Start menu shortcut **iSCSI Targets Service → Configure and list targets**. Default installation directory: C:\Program Files\IscsiTargets.
 

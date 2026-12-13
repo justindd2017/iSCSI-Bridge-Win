@@ -80,7 +80,14 @@ try {
     $manifest = Join-Path $PSScriptRoot 'dist\build-info.json'
     $info = [ordered]@{ version=$Version; commit=$sha; tree=$tree; configuration='Release'; sha256=$hash; builtUtc=[DateTime]::UtcNow.ToString('o'); dotnetSdk=(Invoke-Native dotnet @('--version') | Out-String).Trim() }
     [IO.File]::WriteAllText($manifest,($info | ConvertTo-Json),[Text.UTF8Encoding]::new($false))
-    if (-not $Notes) { $Notes = 'Windows x64 local build. Service and tray installer; automated local self-tests passed.' }
+    if (-not $Notes) {
+        $versionNotes = Join-Path $PSScriptRoot "RELEASE-NOTES-$Version.md"
+        if (Test-Path -LiteralPath $versionNotes -PathType Leaf) {
+            $Notes = [IO.File]::ReadAllText($versionNotes)
+        } else {
+            $Notes = 'Windows x64 local build. Service and tray installer; automated local self-tests passed.'
+        }
+    }
     $Notes = @($Notes,'',"Source commit: $sha","Installer SHA-256: $hash",'Experimental; physical device and interactive tray testing are separate.') -join [Environment]::NewLine
     $notesPath = Join-Path $PSScriptRoot 'dist\release-notes.txt'
     [IO.File]::WriteAllText($notesPath,$Notes,[Text.UTF8Encoding]::new($false))
