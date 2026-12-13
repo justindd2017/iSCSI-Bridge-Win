@@ -79,7 +79,7 @@ def admin_test(binary, env, config, path):
     assert code == 200 and "Physical tape mappings" in page and "CHAP authentication" in page
     csrf = re.search("name='csrf' value='([^']+)'", page).group(1)
     revision = re.search("name='revision' value='([^']+)'", page).group(1)
-    post = {"action": "mapping", "csrf": "bad", "revision": revision}
+    post = {"action": "mapping", "csrf": "bad", "revision": revision, "confirmMapping": "on"}
     assert request("POST", urllib.parse.urlencode(post))[0] == 403
     post["csrf"] = csrf
     assert request("POST", urllib.parse.urlencode(post))[0] == 303

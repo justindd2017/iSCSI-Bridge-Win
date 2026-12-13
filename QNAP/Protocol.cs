@@ -102,10 +102,16 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
             await inventory;
         }
     }
-    bool Allowed(Device d,string[]? selection)=>testAllowed?.Invoke(d)??(testDevices!=null||(selection??[]).Contains(d.Name,StringComparer.OrdinalIgnoreCase))&&!config.DisabledTargets.Contains(d.Name,StringComparer.OrdinalIgnoreCase)&&!config.DisabledTargets.Contains(Storage.LegacyName(d.Path),StringComparer.OrdinalIgnoreCase);
+    bool Allowed(Device d,Config selection)
+    {
+        if(testAllowed!=null)return testAllowed(d);
+        return (testDevices!=null||selection.AllowedTargets.Contains(d.Name,StringComparer.OrdinalIgnoreCase))
+            &&!selection.DisabledTargets.Contains(d.Name,StringComparer.OrdinalIgnoreCase)
+            &&!selection.DisabledTargets.Contains(Storage.LegacyName(d.Path),StringComparer.OrdinalIgnoreCase);
+    }
     bool AllowedNow(Device d)
     {
-        try{return Allowed(d,testDevices==null?Config.Load().AllowedTargets:null);}
+        try{return Allowed(d,testDevices==null?Config.Load():config);}
         catch(Exception ex){Program.Log("Mapping config read failed; denying export: "+ex.Message);return false;}
     }
     List<Device> Inventory()
@@ -118,7 +124,7 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
     {
         try
         {
-            var selection=testDevices==null?MappingStore.ReadSelection():null;
+            var selection=testDevices==null?Config.Load():config;
             return Inventory().Where(d=>d.Eligible&&Allowed(d,selection)).ToList();
         }
         catch(Exception ex){Program.Log("Mapping discovery failed: "+ex.Message);return [];}
@@ -129,7 +135,7 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
         {
             try
             {
-                var selection=Config.Load().AllowedTargets;
+                var selection=Config.Load();
                 var devices=Inventory().Select(d=>new MappingRow(d.Name,d.Kind,d.Description,d.Path,d.Eligible,
                     Allowed(d,selection),Claims.ContainsKey(d.Name),d.Reason)).ToArray();
                 InventorySnapshot.Publish(new(DateTimeOffset.UtcNow,devices));

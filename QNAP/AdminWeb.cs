@@ -24,7 +24,17 @@ internal sealed class AdminWeb(BridgeHost host,Config initial)
         {
             Directory.CreateDirectory(Config.DirectoryPath,Private|UnixFileMode.UserExecute);
             File.SetUnixFileMode(Config.DirectoryPath,Private|UnixFileMode.UserExecute);
-            if(!File.Exists(CredentialPath))PrivateWrite(CredentialPath,Encoding.ASCII.GetBytes(Convert.ToHexString(RandomNumberGenerator.GetBytes(24))));
+            if(!File.Exists(CredentialPath))
+            {
+                string temp=CredentialPath+"."+Guid.NewGuid().ToString("N");
+                try
+                {
+                    PrivateWrite(temp,Encoding.ASCII.GetBytes(Convert.ToHexString(RandomNumberGenerator.GetBytes(24))));
+                    try{File.Move(temp,CredentialPath,false);}
+                    catch(IOException)when(File.Exists(CredentialPath)){}
+                }
+                finally{if(File.Exists(temp))File.Delete(temp);}
+            }
             File.SetUnixFileMode(CredentialPath,Private);
             return File.ReadAllText(CredentialPath).Trim();
         }
@@ -134,6 +144,7 @@ internal sealed class AdminWeb(BridgeHost host,Config initial)
             var c=Config.Load();
             if(Value("action")=="mapping")
             {
+                if(!Checked("confirmMapping"))throw new ArgumentException("Confirm that removed mappings are safe to disconnect.");
                 var selected=form.GetValueOrDefault("target")??[];
                 var valid=Storage.Scan().Where(d=>d.Eligible).Select(d=>d.Name).Concat(c.AllowedTargets).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 if(selected.Any(x=>!valid.Contains(x)))throw new ArgumentException("Unknown or ineligible target.");
@@ -166,7 +177,7 @@ internal sealed class AdminWeb(BridgeHost host,Config initial)
     string Page(string? error=null)
     {
         var c=Config.Load();var inv=Volatile.Read(ref InventorySnapshot.Current);
-        var rows=(inv?.Devices??[]).ToList();
+        var rows=(inv!=null&&DateTimeOffset.UtcNow-inv.Updated<TimeSpan.FromSeconds(15)?inv.Devices:[]).ToList();
         foreach(var d in Storage.Scan().Where(d=>!rows.Any(r=>r.Name==d.Name)))rows.Add(new(d.Name,d.Kind,d.Description,d.Path,d.Eligible,false,false,d.Reason));
         foreach(var name in c.AllowedTargets.Where(n=>!rows.Any(r=>r.Name==n)))rows.Add(new(name,"Tape",name,"",false,true,false,"Not detected"));
         string rev=BridgeHost.Revision(c);
@@ -182,7 +193,7 @@ internal sealed class AdminWeb(BridgeHost host,Config initial)
             bool enabled=c.AllowedTargets.Contains(d.Name,StringComparer.OrdinalIgnoreCase);
             b.Append($"<tr><td><input type='checkbox' name='target' value='{H(d.Name)}'{C(enabled)}{(!d.Eligible&&!enabled?" disabled":"")}></td><td>{H(d.Description)}<br><small>{H(d.Path)}</small></td><td>{H(d.Reserved?"Reserved":d.Eligible?(enabled?"Mapped / free":"Local / free"):d.Reason)}</td><td>{H(d.Name)}</td></tr>");
         }
-        b.Append("</table><p><button>Apply device mappings</button></p></form></section><section><h2>Network and security</h2>");
+        b.Append("</table><label><input type='checkbox' name='confirmMapping' required> I have safely disconnected any devices being removed.</label><p><button>Apply device mappings</button></p></form></section><section><h2>Network and security</h2>");
         Form("network");
         b.Append($"<label><input type='checkbox' name='all'{C(c.BindAllInterfaces)}> All interfaces (IPv4 and IPv6)</label>");
         var selected=(c.BindAddresses??[c.BindAddress]).ToHashSet(StringComparer.OrdinalIgnoreCase);

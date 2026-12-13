@@ -58,7 +58,15 @@ Stop via App Center or the service script. SIGTERM drains sessions and waits for
 
 ## Local build (no CI credits)
 
-On x86-64 Linux or WSL2 with Docker, Python 3, binutils and QDK 2.5.3 installed:
+On x86-64 Linux or WSL2 with Docker, Python 3, binutils and QDK 2.5.3 installed (the following installs the pinned QDK on Debian/Ubuntu; Docker must already be running):
+
+~~~sh
+sudo apt-get install -y curl python3 binutils
+curl -fL https://github.com/qnap-dev/QDK/releases/download/v2.5.3/qdk_2.5.3_amd64.deb -o /tmp/qdk_2.5.3_amd64.deb
+echo '17b3841b7d4590a4ee025844ba583304b5e3c497d9fa8934d5175131d3908022  /tmp/qdk_2.5.3_amd64.deb' | sha256sum -c && sudo apt-get install -y /tmp/qdk_2.5.3_amd64.deb
+~~~
+
+Hosted QNAP builds are now manual-only. Build locally:
 
 ~~~sh
 git switch QNAP_Native

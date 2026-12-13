@@ -1,12 +1,6 @@
-name: iSCSI Targets QNAP
+name: iSCSI-Bridge-QNAP (manual)
 on:
   workflow_dispatch:
-  push:
-    branches: [QNAP_Native]
-    paths:
-      - 'QNAP/**'
-      - 'IscsiTargets/Protocol.cs'
-      - '.github/workflows/iscsi-targets-qnap.yml'
 permissions:
   contents: read
 jobs:

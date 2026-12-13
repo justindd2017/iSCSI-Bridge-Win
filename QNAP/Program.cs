@@ -79,7 +79,15 @@ internal static class Program
         {
             switch(args.FirstOrDefault())
             {
-                case "--init":if(!File.Exists(Config.FilePath))Config.Save(new());return 0;
+                case "--init":
+                    if(!File.Exists(Config.FilePath))Config.Save(new());
+                    else
+                    {
+                        _=Config.Load();
+                        File.SetUnixFileMode(Config.DirectoryPath,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);
+                        File.SetUnixFileMode(Config.FilePath,UnixFileMode.UserRead|UnixFileMode.UserWrite);
+                    }
+                    return 0;
                 case "--admin-token":Console.WriteLine(AdminWeb.Token());return 0;
                 case "--admin-bind":
                     if(args.Length!=2)throw new ArgumentException("--admin-bind <local IP>");
