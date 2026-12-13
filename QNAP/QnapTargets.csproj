@@ -8,10 +8,10 @@
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <InvariantGlobalization>true</InvariantGlobalization><Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <DefineConstants>$(DefineConstants);QNAP</DefineConstants><AssemblyName>IscsiTargets</AssemblyName>
+    <DefineConstants>$(DefineConstants);QNAP</DefineConstants><AssemblyName>iSCSI-Bridge-QNAP</AssemblyName><Product>iSCSI-Bridge-QNAP</Product>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../IscsiTargets/Protocol.cs" Link="Protocol.cs" />
+    <!-- QNAP port of current Windows protocol, independent of the Windows backend. -->
     <DirectPInvoke Include="libc" />
   </ItemGroup>
 </Project>

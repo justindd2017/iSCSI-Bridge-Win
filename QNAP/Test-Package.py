@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """Exercise the packaged executable on Linux without access to physical hardware."""
 import json
+import ssl
+import http.client
+import base64
+import re
+import urllib.parse
+import stat
 import os
 from pathlib import Path
 import socket
@@ -42,6 +48,48 @@ def receive_pdu(sock):
     return header, data
 
 
+def admin_test(binary, env, config, path):
+    port = config["AdminPort"]
+    token = subprocess.check_output([binary, "--admin-token"], env=env, text=True, timeout=10).strip()
+    assert len(token) == 48
+    assert stat.S_IMODE((path.parent / "admin.token").stat().st_mode) == 0o600
+    auth = "Basic " + base64.b64encode(("admin:" + token).encode()).decode()
+    def request(method="GET", body=None, authenticated=True):
+        conn = http.client.HTTPSConnection("127.0.0.1", port, context=ssl._create_unverified_context(), timeout=10)
+        headers = {"Authorization": auth} if authenticated else {}
+        if body is not None:
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+        try:
+            conn.request(method, "/", body, headers)
+            r = conn.getresponse()
+            return r.status, r.read().decode()
+        finally:
+            conn.close()
+    deadline = time.monotonic() + 15
+    while True:
+        try:
+            code, _ = request(authenticated=False)
+            break
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.1)
+    assert code == 401, "unauthenticated UI"
+    code, page = request()
+    assert code == 200 and "Physical tape mappings" in page and "CHAP authentication" in page
+    csrf = re.search("name='csrf' value='([^']+)'", page).group(1)
+    revision = re.search("name='revision' value='([^']+)'", page).group(1)
+    post = {"action": "mapping", "csrf": "bad", "revision": revision}
+    assert request("POST", urllib.parse.urlencode(post))[0] == 403
+    post["csrf"] = csrf
+    assert request("POST", urllib.parse.urlencode(post))[0] == 303
+    assert json.loads(path.read_text())["AllowedTargets"] == []
+    post["target"] = "iqn.2026-12.local:unapproved"
+    assert request("POST", urllib.parse.urlencode(post))[0] == 400
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    print("HTTPS admin: authentication, CSRF, mapping persistence and eligibility passed")
+
+
 def main():
     binary = str(Path(sys.argv[1]).resolve())
     with tempfile.TemporaryDirectory(prefix="qpkg-smoke-") as tmp:
@@ -55,6 +103,9 @@ def main():
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
             config["Port"] = reservation.getsockname()[1]
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            config["AdminPort"] = reservation.getsockname()[1]
         path.write_text(json.dumps(config))
         original = path.read_bytes()
         subprocess.run([binary, "--init"], env=env, check=True, timeout=15)
@@ -74,6 +125,7 @@ def main():
             if sock is None:
                 raise RuntimeError("service did not listen")
             sock.settimeout(5)
+            admin_test(binary, env, config, path)
             send_pdu(sock, 0x43, 0x87,
                      b"InitiatorName=iqn.2026-12.local:package-test\0SessionType=Discovery\0AuthMethod=None\0HeaderDigest=None\0DataDigest=None\0",
                      login=True)

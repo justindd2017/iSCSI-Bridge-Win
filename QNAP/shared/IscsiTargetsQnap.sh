@@ -4,7 +4,7 @@ set -u
 NAME=IscsiTargetsQnap
 BASE=$(/sbin/getcfg "$NAME" Install_Path -f /etc/config/qpkg.conf 2>/dev/null)
 [ -n "$BASE" ] || BASE=$(cd "$(dirname "$0")" && pwd)
-BIN="$BASE/IscsiTargets"
+BIN="$BASE/iSCSI-Bridge-QNAP"
 CONF=/etc/config/IscsiTargetsQnap
 PID=/var/run/IscsiTargetsQnap.pid
 export ISCSI_TARGETS_CONFIG_DIR="$CONF"
@@ -14,7 +14,7 @@ running() {
     pid=$(cat "$PID")
     case "$pid" in ''|*[!0-9]*) return 1;; esac
     [ "$pid" -gt 1 ] || return 1
-    [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$(readlink -f "$BIN")" ] || return 1
+    case "$(readlink "/proc/$pid/exe" 2>/dev/null)" in "$(readlink -f "$BIN")"|"$(readlink -f "$BASE/IscsiTargets")") ;; *) return 1;; esac
     kill -0 "$pid" 2>/dev/null
 }
 start() {
@@ -49,5 +49,7 @@ case "${1:-}" in
     stop) stop;;
     restart) stop && start;;
     status) if running; then echo "Running: $pid"; else echo "Stopped"; exit 1; fi;;
-    *) echo "Usage: $0 start|stop|restart|status" >&2; exit 2;;
+    admin-token) "$BIN" --admin-token;;
+    admin-bind) [ "$#" -eq 2 ] || exit 2; "$BIN" --admin-bind "$2";;
+    *) echo "Usage: $0 start|stop|restart|status|admin-token|admin-bind IP" >&2; exit 2;;
 esac

@@ -16,18 +16,18 @@ docker run --rm --platform linux/amd64 \
         apk add --no-cache clang build-base cmake ninja zlib-dev zlib-static openssl-dev openssl-libs-static
         dotnet publish QnapTargets.csproj -c Release -r linux-musl-x64 -o /out
         rm -f /out/*.dbg /out/*.pdb
-        ISCSI_TARGETS_CONFIG_DIR=/tmp/iscsi-test /out/IscsiTargets --self-test
+        ISCSI_TARGETS_CONFIG_DIR=/tmp/iscsi-test /out/iSCSI-Bridge-QNAP --self-test
         chown -R "$BUILD_UID:$BUILD_GID" /out
     '
 # Refuse to package a binary with a dynamic interpreter or dependencies.
-if readelf -l "$stage/x86_64/IscsiTargets" | grep -q INTERP; then echo "Not a static executable" >&2; exit 1; fi
-if readelf -d "$stage/x86_64/IscsiTargets" | grep -q NEEDED; then echo "Dynamic dependencies detected" >&2; exit 1; fi
+if readelf -l "$stage/x86_64/iSCSI-Bridge-QNAP" | grep -q INTERP; then echo "Not a static executable" >&2; exit 1; fi
+if readelf -d "$stage/x86_64/iSCSI-Bridge-QNAP" | grep -q NEEDED; then echo "Dynamic dependencies detected" >&2; exit 1; fi
 testdir="$(mktemp -d)"
-ISCSI_TARGETS_CONFIG_DIR="$testdir" "$stage/x86_64/IscsiTargets" --self-test
+ISCSI_TARGETS_CONFIG_DIR="$testdir" "$stage/x86_64/iSCSI-Bridge-QNAP" --self-test
 rm -rf "$testdir"
 cp qpkg.cfg package_routines "$stage/"
 cp shared/IscsiTargetsQnap.sh "$stage/shared/"
-chmod 755 "$stage/shared/IscsiTargetsQnap.sh" "$stage/x86_64/IscsiTargets"
+chmod 755 "$stage/shared/IscsiTargetsQnap.sh" "$stage/x86_64/iSCSI-Bridge-QNAP"
 sh -n "$stage/shared/IscsiTargetsQnap.sh"
 # QDK 2.5.3 uses dd count= on a pipe without full-block reads, which can
 # truncate the compressed payload. Build with a private copy of qbuild whose
@@ -61,13 +61,13 @@ mkdir -p "$stage/payload"
 # Verify using exact offsets recorded in the package itself, not the vendor
 # qbuild --extract helper (which uses the old pipe/short-read algorithm).
 python3 "$here/Verify-Qpkg.py" "$pkg" "$stage/payload"
-test -x "$stage/payload/IscsiTargets"
+test -x "$stage/payload/iSCSI-Bridge-QNAP"
 test -x "$stage/payload/IscsiTargetsQnap.sh"
-cmp "$stage/x86_64/IscsiTargets" "$stage/payload/IscsiTargets"
+cmp "$stage/x86_64/iSCSI-Bridge-QNAP" "$stage/payload/iSCSI-Bridge-QNAP"
 cmp "$stage/shared/IscsiTargetsQnap.sh" "$stage/payload/IscsiTargetsQnap.sh"
 sh -n "$stage/payload/IscsiTargetsQnap.sh"
-ISCSI_TARGETS_CONFIG_DIR="$stage/test-config" "$stage/payload/IscsiTargets" --self-test
-python3 "$here/Test-Package.py" "$stage/payload/IscsiTargets"
+ISCSI_TARGETS_CONFIG_DIR="$stage/test-config" "$stage/payload/iSCSI-Bridge-QNAP" --self-test
+python3 "$here/Test-Package.py" "$stage/payload/iSCSI-Bridge-QNAP"
 cp "$pkg" "$out/"
 sha256sum "$out/$(basename "$pkg")"
 

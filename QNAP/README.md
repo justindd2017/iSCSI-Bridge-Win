@@ -1,107 +1,73 @@
-# iSCSI Targets for QNAP QTS (x86-64)
+# iSCSI-Bridge-QNAP (QTS x86-64)
 
-Parallel experimental QPKG build of the Windows iSCSI Targets Service. Intended for a QNAP TS-873 or comparable Intel/AMD x86-64 NAS running QTS 5.x with a supported PCIe SAS HBA and an attached LTO tape drive.
+Experimental QPKG for QTS 5.x on x86-64 NAS hardware such as TS-873 with a supported SAS HBA and tape drive. This port incorporates the Windows listener, device mapping/revocation, dead-peer detection and CHAP improvements. The Linux SG_IO backend deliberately exports only eligible SAS tape devices, not NAS disks or medium changers. Existing QNAP built-in iSCSI and storage pools are not modified.
 
-The same iSCSI protocol source is compiled with a separate Linux SG_IO backend. The package does not require Container Station, Entware, a separately installed .NET runtime or changes to the built-in QNAP iSCSI daemon. A static musl NativeAOT executable is built on CI (not on the NAS). Docker is a build-time dependency only.
+## Install and open the configuration screen
 
-## Prerequisites and hardware verification
+Install the locally built .qpkg from App Center > Install Manually; review unsigned-package warnings. The package retains its original internal ID IscsiTargetsQnap so configuration and QPKG upgrade detection remain intact. Display name: iSCSI-Bridge-QNAP.
 
-Before installing a card, check PCIe slot fit, power/cooling, SAS cabling and the specific QTS kernel's HBA driver support. QNAP's product specification does not establish support for arbitrary SAS HBAs. This package cannot make an unsupported HBA visible or supply a compatible kernel module.
+The embedded HTTPS administration page defaults to 127.0.0.1:8448, separate from the default iSCSI listener 127.0.0.1:3261. No remote tape export is enabled by default.
 
-For example, a SAS HBA using mpt2sas/mpt3sas with an external SAS connection is a candidate, not a tested compatibility claim. Connect a powered SAS tape enclosure, enable SSH temporarily and inspect the NAS as administrator:
-
-~~~sh
-uname -m
-uname -r
-lspci -nnk
-ls -l /dev/sg* /dev/nst*
-ls /sys/class/scsi_generic
-for h in /sys/class/scsi_host/host*/proc_name; do echo "$h: $(cat "$h")"; done
-~~~
-
-The NAS must already expose the tape as both a SCSI generic node (/dev/sgN) and a non-rewinding tape node (/dev/nstN). The QTS kernel must include the sg and st drivers. If supported modules are present but not loaded, have the NAS administrator load them using the appropriate QTS procedure; do not load unrelated modules or modify the NAS kernel. No automatic kernel changes are made.
-
-## Install
-
-1. Open [QNAP CI builds](https://github.com/justindd2017/iSCSI-Bridge-Win/actions/workflows/iscsi-targets-qnap.yml).
-2. Download the IscsiTargets-QNAP-x86_64 artifact from a successful run, extract the ZIP, and select the .qpkg file.
-3. In QTS App Center use Install Manually and select the package. This is a private unsigned development package, not QNAP-certified. QTS may require explicit approval of an unsigned package; review the source and artifact before approval. Restore any temporary App Center policy change afterward.
-4. Start/stop through App Center or the service script. No web UI is implemented.
-
-By default the listener binds only to 127.0.0.1:3261 and exports nothing. The alternate port avoids the usual built-in iSCSI port 3260. QNAP's existing storage service and NAS disks are untouched.
-
-## Configure the physical tape export
-
-In an administrator SSH shell:
+In an administrator SSH shell on the NAS:
 
 ~~~sh
 BASE=$(/sbin/getcfg IscsiTargetsQnap Install_Path -f /etc/config/qpkg.conf)
-"$BASE/IscsiTargets" --list
+"$BASE/IscsiTargetsQnap.sh" admin-token
 ~~~
 
-Copy the exact readable IQN for the supported tape drive from the listing. The device must be reported as available. Edit /etc/config/IscsiTargetsQnap/config.json as administrator, using the NAS's storage-network IP and the intended Windows initiator IP. Example (replace every example address and target name):
-
-~~~json
-{
-  "BindAddress": "192.168.10.50",
-  "Port": 3261,
-  "AllowedClients": ["192.168.10.100"],
-  "AllowedTargets": [
-    "iqn.2026-12.local.iscsitargets:tape.quantum.ultrium-5.example0001.examplehash"
-  ],
-  "DisabledTargets": [],
-  "TraceScsi": false,
-  "IdleProbeSeconds": 30,
-  "ProbeTimeoutSeconds": 15,
-  "IoTimeoutSeconds": 30
-}
-~~~
-
-Only explicitly allowed eligible tapes can be connected. IQNs use sysfs vendor/model, cached VPD page 80 serial or page 83 identifier, and a hash of SCSI address and identity. A reenumeration can change an IQN; verify the new identity before authorizing it. Original SCSI INQUIRY responses are passed through.
-
-Disconnect all clients before restarting:
+The random token is the password for user admin. Do not share it. For safe initial access from a computer, use an SSH tunnel:
 
 ~~~sh
+ssh -L 8448:127.0.0.1:8448 admin@NAS-IP
+~~~
+
+Browse to https://localhost:8448/ and verify the self-signed TLS certificate fingerprint against service.log (HTTPS administration endpoint line) before entering the token. The package declares an HTTPS App Center link on port 8448. To open the screen directly from the NAS address instead, explicitly select a trusted management interface using SSH, after disconnecting clients:
+
+~~~sh
+"$BASE/IscsiTargetsQnap.sh" admin-bind 192.168.10.50
 "$BASE/IscsiTargetsQnap.sh" restart
+~~~
+
+Substitute the actual NAS management IP; no wildcard admin binding is accepted. Use HTTPS only, restrict 8448 to administrator hosts in QuFirewall, and verify the certificate. The App Center link should open that endpoint when the selected address matches the NAS address used in QTS. It is a separate authenticated web UI, not QTS single sign-on. App Center URL behavior needs testing on QTS.
+
+## Configuration screen
+
+- Physical tape list with current eligibility, selected mappings and reservation state. Check eligible devices to export; uncheck to revoke the mapping live. Disconnect and unmount first to avoid interrupting physical I/O.
+- Check one or more IPv4/IPv6 addresses, or All interfaces. TCP port defaults to 3261 to avoid the built-in service on 3260. Set exact remote client IPs, CIDRs, IPv4 dotted netmasks, or explicit any-IP. Empty client list denies remote initiators.
+- CHAP None, OneWay, Mutual, optional discovery CHAP; matching Windows initiator credentials, 12–15 printable ASCII secret characters, distinct forward and reverse secrets. Blank password fields retain current credentials. Authentication precedes physical reservation.
+- Required IPsec transport ESP option. This uses Linux socket-level XFRM policies on the iSCSI listeners and accepted connections, not an invented iSCSI encryption extension. **External IKE configuration is required.** Provision matching encrypted AES ESP transport-mode policies/SAs with a compatible QTS-supported IPsec implementation or separately installed strongSwan and configure Windows initiator IPsec accordingly. A Windows-compatible IKEv1 PSK may be provisioned there; the QPKG does not install an IKE daemon or modify NAS VPN configuration. This mode fails listener startup if the kernel refuses policy installation. Test actual encrypted and rejected plaintext connections before use. Kernel/driver availability and negotiated cipher enforcement must be verified on the NAS.
+- Apply mappings without restarting the listener; apply networking/security after disconnecting clients, which drains and restarts the iSCSI listener with rollback on bind/policy failure. HTTPS administration remains available while the data listener restarts. Configuration survives reboot and QPKG upgrades. External manual edits to network settings require restart.
+
+The QPKG does not alter QuFirewall, QTS firewall rules, routing or native iSCSI configuration. Restrict both the iSCSI port and administration port using QuFirewall or an isolated network. The application's source-address allowlist is enforced independently. No Internet exposure.
+
+Configuration, CHAP secrets, token, TLS key and logs reside in /etc/config/IscsiTargetsQnap (directory mode 0700; private files mode 0600). CHAP secrets are stored in root-only config.json, not DPAPI, which is Windows-specific. Protect backups. Do not copy the admin token or certificate private key into Git. To rotate the admin credential, stop the package, remove admin.token as root, start it and retrieve the replacement token. Keep the certificate stable unless intentionally rotating it.
+
+## Hardware and operation
+
+Check uname -m, lspci -nnk, /dev/sg*, /dev/nst*, and /sys/class/scsi_host/host*/proc_name. The supported Linux sg and st drivers must already be available. The package cannot supply NAS kernel modules. Both matching sg and non-rewinding tape nodes must exist. Exclusive sg and st opens are required before normal login succeeds. This does not protect against every alternate driver path, privileged kernel commands or other SAN initiators; do not access the same tape locally while mapped.
+
+~~~sh
+"$BASE/iSCSI-Bridge-QNAP" --list
 "$BASE/IscsiTargetsQnap.sh" status
 tail -n 100 /etc/config/IscsiTargetsQnap/service.log
 ~~~
 
-Restrict TCP 3261 to the authorized client addresses in the NAS firewall/QuFirewall or the dedicated storage network. No CHAP or encryption is implemented. Never expose it to untrusted networks.
+Windows: add the NAS storage IP and configured port (default 3261) as a discovery portal. Select the tape target; install the vendor tape driver. Existing IQNs are unchanged. Reenumeration may change the identity; verify before authorizing.
 
-On Windows, open iSCSI Initiator, add the NAS IP and TCP **3261** as a discovery portal, select the tape IQN and connect. Install the appropriate vendor tape driver. If necessary follow the [Windows initiator LTFS tuning instructions](../README.md#ltfs-on-windows).
+Stop via App Center or the service script. SIGTERM drains sessions and waits for physical I/O rather than killing the process. Disconnect all initiators before upgrading or uninstalling; back up configuration. QDK package lifecycle is unchanged and real QTS upgrade behavior requires verification.
 
-## Exclusivity and disconnects
+## Local build (no CI credits)
 
-Before acknowledging a normal login, the backend opens the generic SCSI device with O_RDWR | O_EXCL | O_NONBLOCK and also holds the matching non-rewinding tape device open. This prevents competing sg and ordinary st/nst opens on drivers that honor those semantics. There is no shared-open fallback. Discovery uses sysfs metadata and never claims a tape. The service refuses a tape when the st node is missing, rather than claiming only sg and leaving an unguarded ordinary tape path.
-
-Linux sg exclusivity by itself does not exclude st, bsg, other driver paths, privileged kernel commands or other SAN initiators. This is not a hardware persistent reservation. Do not operate a locally attached tape concurrently via other paths. Physical exclusion has to be verified with the actual QTS drivers.
-
-All shared protocol timeout rules apply: responsive idle sessions are retained, missed heartbeats normally release the claim in 45 seconds, and an outstanding physical command keeps its handle until the kernel returns (180-second SG_IO timeout, subject to driver behavior). Stop sends SIGTERM and waits for active sessions to drain rather than forcibly killing a tape command. No reset or media operation is issued automatically.
-
-## Scope and validation
-
-- First QNAP backend: SAS sequential-access tape devices only. All disks (including NAS storage-pool disks) and medium changers are deliberately excluded pending a separate Linux ownership implementation. Windows disk/changer support is unchanged.
-- Transparent SG_IO CDB forwarding, SCSI status/sense and residual reporting; REPORT LUNS describes the virtual single LUN.
-- Shared transfer limits: 16 MiB command, 4 MiB burst, 1 MiB PDU; hardware/kernel may impose smaller limits.
-- The package is x86-64 only; QTS 5.x is the target, not a claim that all QTS versions/kernels support the runtime or HBA.
-- Windows hardware LTFS tests do not establish QNAP compatibility. Validate actual NAS install, HBA discovery, exclusive opens, xTalk interconnect, LTFS format/write/read-back/eject and reconnect on expendable media.
-- Root-level SCSI command access is powerful; only trusted clients may be authorized.
-
-## Upgrades and troubleshooting
-
-Unmount/eject and disconnect clients before replacing the package. Config and logs are stored in /etc/config/IscsiTargetsQnap, outside the package directory, and are not intentionally deleted at uninstall. Back them up before upgrades. No storage pool or native iSCSI settings are modified.
-
-For diagnostics set TraceScsi to true, restart with clients disconnected, reproduce, and inspect service.log. startup.log captures launch-time failures. If the listener cannot bind, choose another unused port, change the client portal and restart. If no tape is discovered, inspect the QTS driver and device nodes first.
-
-## Build
-
-On an x86-64 Linux build machine with Docker, binutils and QNAP QDK 2.5.3 installed:
+On x86-64 Linux or WSL2 with Docker, Python 3, binutils and QDK 2.5.3 installed:
 
 ~~~sh
-bash Build-Qpkg.sh
+git switch QNAP_Native
+git pull --ff-only
+bash QNAP/Build-Qpkg.sh
 ~~~
 
-The build compiles the shared protocol with the Linux backend, checks the native SG_IO structure layout and VPD parser, runs the shared synthetic discovery, exclusivity, heartbeat and large-transfer tests, verifies the executable has no dynamic interpreter/dependencies, and calls QDK qbuild to create a genuine QPKG. CI uploads the resulting package without publishing a GitHub release.
+The static NativeAOT binary has no separately installed .NET runtime dependency. The builder checks SG_IO and XFRM layouts, discovery, IPv4/IPv6 listeners, mapping revocation, CHAP, exclusive opens, transfers and heartbeat. It verifies exact QPKG payload extraction and runs the packaged executable including HTTPS auth/CSRF and configuration tests. Output: QNAP/dist/*.qpkg.
 
-References: [QNAP QDK](https://github.com/qnap-dev/QDK), [TS-873 specifications](https://www.qnap.com/en-us/product/ts-873/specs/hardware/ts-873-8g), [Linux SCSI tape driver](https://www.kernel.org/doc/html/latest/scsi/st.html).
+Actual QTS install, HTTPS certificate compatibility, App Center link, IPsec, tape/HBA and LTFS interoperability are not verified by synthetic Linux tests.
+
+References: [QNAP QDK](https://github.com/qnap-dev/QDK), [Linux SCSI tape driver](https://www.kernel.org/doc/html/latest/scsi/st.html).
