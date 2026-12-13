@@ -27,6 +27,7 @@ internal sealed class Config
             c.IoTimeoutSeconds<1||c.IoTimeoutSeconds>3600||c.AllowedClients==null||c.DisabledTargets==null)
             throw new IOException("Invalid configuration");
         if(c.Security==null)throw new IOException("Missing security configuration");
+        c.Security.OpenFromDisk();
         if(validateNetwork){NetworkPolicy.Validate(c);c.Security.Validate();}
         return c;
     }
@@ -34,7 +35,9 @@ internal sealed class Config
     {
         Directory.CreateDirectory(DirectoryPath);
         string tmp=FilePath+".tmp";
-        File.WriteAllText(tmp,JsonSerializer.Serialize(c,new JsonSerializerOptions{WriteIndented=true}));
+        var disk=(Config)c.MemberwiseClone();
+        disk.Security=c.Security.ForDisk();
+        File.WriteAllText(tmp,JsonSerializer.Serialize(disk,new JsonSerializerOptions{WriteIndented=true}));
         File.Move(tmp,FilePath,true);
         MappingStore.PublishNetwork(c);
     }

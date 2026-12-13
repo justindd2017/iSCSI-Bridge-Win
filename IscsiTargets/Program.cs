@@ -146,6 +146,8 @@ internal static class Program
                     TargetServer.TestIdleTimeout().GetAwaiter().GetResult();
                     Console.WriteLine("Idle heartbeat and timeout release tests passed for tape, disk and changer");
                     ChapLogin.Test();
+                    SecurityOptions.TestProtection();
+                    TargetServer.TestChapSocket().GetAwaiter().GetResult();
                     Console.WriteLine("CHAP challenge, mutual authentication and downgrade rejection tests passed");
                     NetworkPolicy.Test();
                     TargetServer.TestNetworkListeners().GetAwaiter().GetResult();

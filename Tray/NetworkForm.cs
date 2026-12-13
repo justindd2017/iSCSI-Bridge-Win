@@ -94,7 +94,7 @@ internal sealed class NetworkForm:Form
             var proposed=new Config{BindAddresses=selected,BindAllInterfaces=allInterfaces.Checked,Port=(int)port.Value,AllowedClients=addresses,AllowAnyClient=remote&&anyClient.Checked,AllowPublicNetwork=remote&&publicNetwork.Checked};
             NetworkPolicy.Validate(proposed);
             bool wide=proposed.AllowAnyClient||proposed.AllowedClients.Any(a=>NetworkPolicy.ParseClient(a).Prefix==0);
-            string warning=wide?"\n\nWARNING: This authorizes all addresses in at least one IP family. iSCSI has no authentication or encryption. Use only a trusted isolated storage network.":"";
+            string warning=wide?"\n\nWARNING: This authorizes all addresses in at least one IP family. Verify CHAP and IPsec security settings; use only a trusted isolated storage network.":"";
             if(MessageBox.Show("Applying network settings starts or restarts the service and disconnects any iSCSI clients. Confirm that all filesystems are unmounted and clients disconnected."+warning,"Apply network configuration",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             busy=true;port.Enabled=false;reload.Enabled=false;UpdateControls();
             output.Text="Applying network settings and firewall; waiting for the service to drain...";

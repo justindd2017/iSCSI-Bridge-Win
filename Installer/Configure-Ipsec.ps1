@@ -25,7 +25,7 @@ try {
         PolicyStore='PersistentStore'; Name=$rule; DisplayName=$rule; Mode='Transport'
         InboundSecurity='Require'; OutboundSecurity='Require'; Protocol='TCP'
         LocalPort=[string]$c.port; LocalAddress=$local; RemoteAddress=$remote
-        Profile=$profiles; QuickModeCryptoSet=$qm.Name
+        Profile='Any'; QuickModeCryptoSet=$qm.Name
     }
     if ($c.mode -eq 'Psk') {
         $proposal = New-NetIPsecAuthProposal -Machine -PreSharedKey $c.key
@@ -35,6 +35,19 @@ try {
     } elseif ($c.mode -ne 'SystemPolicy') { throw 'Invalid IPsec mode' }
     New-NetIPsecRule @params | Out-Null
     New-NetFirewallRule -PolicyStore PersistentStore -Name $allow -DisplayName $allow -Direction Inbound -Action Allow -Enabled True -Profile $profiles -Program $c.program -Protocol TCP -LocalPort $c.port -LocalAddress $local -RemoteAddress $remote -Authentication Required -Encryption Required | Out-Null
+    # The connection-security rule applies to all profiles so another ordinary allow
+    # rule cannot permit plaintext merely because a NIC changes network category.
+    $effective = Get-NetIPsecRule -PolicyStore ActiveStore -Name $rule
+    if ($effective.Enabled -ne 'True' -or $effective.InboundSecurity -ne 'Require' -or $effective.OutboundSecurity -ne 'Require') { throw 'Required IPsec rule is not active.' }
+    $effectiveAllow = Get-NetFirewallRule -PolicyStore ActiveStore -Name $allow
+    $security = $effectiveAllow | Get-NetFirewallSecurityFilter
+    if ($effectiveAllow.Enabled -ne 'True' -or $security.Authentication -ne 'Required' -or $security.Encryption -ne 'Required') { throw 'Encrypted firewall rule is not active.' }
+    $profileNames = @('Domain','Private','Public')
+    foreach ($profile in Get-NetFirewallProfile -PolicyStore ActiveStore) {
+        if ($profile.Name -in $profileNames -and ($profile.Enabled -eq 'False' -or $profile.AllowLocalIPsecRules -eq 'False')) {
+            throw 'Firewall is disabled or local IPsec rules are blocked by policy.'
+        }
+    }
     exit 0
 } catch {
     # Do not emit exception text or the PSK.

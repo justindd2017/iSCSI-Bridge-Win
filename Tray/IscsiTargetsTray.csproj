@@ -9,6 +9,7 @@
     <AssemblyName>IscsiTargetsTray</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <Compile Include="../IscsiTargets/MappingStore.cs" Link="MappingStore.cs" />
     <Compile Include="../IscsiTargets/Config.cs" Link="Config.cs" />
     <Compile Include="../IscsiTargets/SecurityOptions.cs" Link="SecurityOptions.cs" />

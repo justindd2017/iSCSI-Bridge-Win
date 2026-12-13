@@ -500,6 +500,80 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
         else if(actual>expected){response.H[1]|=4;response.Set(44,(uint)(actual-expected));}
     }
     // Socket-level regression using a simulated target; no physical disk is opened.
+    internal static async Task TestChapSocket()
+    {
+        using var ct=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        string path=Path.GetTempFileName();
+        const string iqn="iqn.2026-12.local.iscsitargets:chap-test";
+        var cfg=new Config{Security=new SecurityOptions{ChapMode="Mutual",ChapName="initiator",ChapSecret="0123456789ab",
+            MutualName="target",MutualSecret="abcdefghijkl",AuthenticateDiscovery=true}};
+        int attempts=0;
+        var server=new TargetServer(cfg,()=>[new Device(path,"Tape",iqn,"CHAP test",true,"Available")],
+            testOpen:d=>{Interlocked.Increment(ref attempts);return File.OpenHandle(d.Path,FileMode.Open,FileAccess.ReadWrite,FileShare.None);});
+        var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();
+        var sessions=new List<Task>();
+        try
+        {
+            foreach(var mode in new[]{"bypass","wrong","missing-mutual","discovery","mutual","one-way"})
+            {
+                cfg.Security.ChapMode=mode=="one-way"?"OneWay":"Mutual";
+                bool discovery=mode=="discovery";
+                bool success=mode is "discovery" or "mutual" or "one-way";
+                int before=attempts;
+                using var client=new TcpClient();await client.ConnectAsync(IPAddress.Loopback,((IPEndPoint)listener.LocalEndpoint).Port,ct.Token);
+                var accepted=await listener.AcceptTcpClientAsync(ct.Token);
+                async Task Run(){using(accepted)await server.Session(accepted,ct.Token);}
+                var session=Run();sessions.Add(session);
+                var stream=client.GetStream();uint expStat=0;
+                async Task<Pdu> Login(byte flags,params string[] keys)
+                {
+                    var q=new Pdu();q.H[0]=0x43;q.H[1]=flags;q.H[8]=0x80;q.H[13]=1;q.Set(16,123);q.Set(24,100);q.Set(28,expStat);q.Text(keys);
+                    await q.Send(stream,ct.Token);var r=await Pdu.Read(stream,ct.Token);expStat=r.Get(24)+1;return r;
+                }
+                var identity=new List<string>{"InitiatorName=iqn.2026-12.local:chap-test","SessionType="+(discovery?"Discovery":"Normal")};
+                if(!discovery)identity.Add("TargetName="+iqn);
+                if(mode=="bypass")
+                {
+                    var reject=await Login(0x87,identity.ToArray());
+                    if(reject.H[36]!=2||reject.H[37]!=1||attempts!=before)throw new Exception("CHAP bypass reached physical open");
+                    await session.WaitAsync(ct.Token);continue;
+                }
+                identity.Add("AuthMethod=CHAP,None");
+                var first=await Login(0x81,identity.ToArray());
+                if(first.H[36]!=0||(first.H[1]&0x80)!=0||first.Keys().GetValueOrDefault("AuthMethod")!="CHAP")throw new Exception("CHAP method negotiation");
+                var challenge=await Login(0x00,"CHAP_A=5");
+                var k=challenge.Keys();
+                if(challenge.H[36]!=0||k.GetValueOrDefault("CHAP_A")!="5"||!ChapLogin.Decode(k["CHAP_C"],out var bytes))throw new Exception("CHAP challenge");
+                byte id=byte.Parse(k["CHAP_I"]);
+                var reverse=System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+                var reply=new List<string>{"CHAP_N=initiator","CHAP_R=0x"+Convert.ToHexString(ChapLogin.Digest(id,mode=="wrong"?"wrong-secret":cfg.Security.ChapSecret,bytes))};
+                if(mode is not ("missing-mutual" or "one-way")){reply.Add("CHAP_I=42");reply.Add("CHAP_C=0x"+Convert.ToHexString(reverse));}
+                var auth=await Login(0x81,reply.ToArray());
+                if(!success)
+                {
+                    if(auth.H[36]!=2||auth.H[37]!=1||attempts!=before)throw new Exception("Bad CHAP reached physical open");
+                    await session.WaitAsync(ct.Token);continue;
+                }
+                if(auth.H[36]!=0||auth.H[1]!=0x81||attempts!=before)throw new Exception("CHAP security-stage completion");
+                if(mode!="one-way"&&(auth.Keys().GetValueOrDefault("CHAP_N")!="target"||
+                    auth.Keys().GetValueOrDefault("CHAP_R")!="0x"+Convert.ToHexString(ChapLogin.Digest(42,cfg.Security.MutualSecret,reverse))))
+                    throw new Exception("Mutual target response");
+                var final=await Login(0x87,"HeaderDigest=None","DataDigest=None");
+                if(final.H[36]!=0||attempts!=before+(discovery?0:1))throw new Exception("Authenticated login / exclusive open");
+                var logout=new Pdu();logout.H[0]=0x46;logout.H[1]=0x80;logout.Set(16,124);logout.Set(24,100);logout.Set(28,expStat);
+                await logout.Send(stream,ct.Token);
+                if((await Pdu.Read(stream,ct.Token)).Op!=0x26)throw new Exception("CHAP logout");
+                await session.WaitAsync(ct.Token);
+            }
+        }
+        finally
+        {
+            listener.Stop();
+            try{await Task.WhenAll(sessions).WaitAsync(ct.Token);}catch(Exception){}
+            File.Delete(path);
+        }
+    }
+
     internal static async Task TestNetworkListeners()
     {
         using var ct=new CancellationTokenSource(TimeSpan.FromSeconds(25));

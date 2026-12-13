@@ -41,6 +41,44 @@ internal sealed class SecurityOptions
         if(value==null||value.Length<12||value.Length>15||value.Any(c=>c<32||c>126))
             throw new ArgumentException("Use a 12–15 character printable ASCII CHAP secret for Windows compatibility.");
     }
+    const string ProtectedPrefix="dpapi-v1:";
+    static string Protect(string value)
+    {
+        if(string.IsNullOrEmpty(value))return "";
+        byte[] data=Encoding.UTF8.GetBytes(value);
+        try{return ProtectedPrefix+Convert.ToBase64String(ProtectedData.Protect(data,null,DataProtectionScope.LocalMachine));}
+        finally{CryptographicOperations.ZeroMemory(data);}
+    }
+    static string Unprotect(string value)
+    {
+        if(!value.StartsWith(ProtectedPrefix,StringComparison.Ordinal))return value;
+        byte[] data=ProtectedData.Unprotect(Convert.FromBase64String(value[ProtectedPrefix.Length..]),null,DataProtectionScope.LocalMachine);
+        try{return Encoding.UTF8.GetString(data);}
+        finally{CryptographicOperations.ZeroMemory(data);}
+    }
+    internal SecurityOptions ForDisk()
+    {
+        var copy=(SecurityOptions)MemberwiseClone();
+        copy.ChapSecret=Protect(ChapSecret);copy.MutualSecret=Protect(MutualSecret);copy.IpsecKey=Protect(IpsecKey);
+        return copy;
+    }
+    internal void OpenFromDisk()
+    {
+        ChapSecret=Unprotect(ChapSecret);MutualSecret=Unprotect(MutualSecret);IpsecKey=Unprotect(IpsecKey);
+    }
+    internal static void TestProtection()
+    {
+        var original=new SecurityOptions{ChapSecret="test-secret-123",MutualSecret="test-reverse-12",IpsecKey="test-psk-abcdefgh"};
+        var disk=original.ForDisk();
+        string text=JsonSerializer.Serialize(disk);
+        if(text.Contains(original.ChapSecret)||text.Contains(original.MutualSecret)||text.Contains(original.IpsecKey))
+            throw new Exception("Plaintext service credential serialization");
+        disk.OpenFromDisk();
+        if(disk.Revision()!=original.Revision())throw new Exception("Credential protection roundtrip");
+        string view=JsonSerializer.Serialize(NetworkView.From(new Config{Security=original}));
+        if(view.Contains(original.ChapSecret)||view.Contains(original.MutualSecret)||view.Contains(original.IpsecKey)||view.Contains("ChapSecret"))
+            throw new Exception("Public registry view leaks a secret");
+    }
     internal string Revision()=>Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(this)));
 }
 internal record SecurityUpdate(string Revision,SecurityOptions Options);
