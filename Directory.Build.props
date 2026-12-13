@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <!-- The repository uses SHA-256 object IDs; the SDK's Git reader
+         does not support extensions.objectFormat. Local-Release.ps1
+         records the exact commit and tree separately in build-info.json. -->
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <EnableSourceLink>false</EnableSourceLink>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>
