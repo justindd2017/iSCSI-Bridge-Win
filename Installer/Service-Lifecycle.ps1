@@ -42,6 +42,7 @@ function Stop-BridgeService {
     if ($controller.Status -eq 'StartPending') {
         $controller.WaitForStatus('Running',[TimeSpan]::FromSeconds(120))
     }
+    $controller.Refresh()
     $service=Get-BridgeService
     $oldProcess=$null
     if ($service.ProcessId -gt 0) {
@@ -107,10 +108,12 @@ try {
             }
             Close-BridgeTray
             Stop-BridgeService
+            if (@(Get-BridgeProcesses).Count -ne 0) { throw 'A bridge process restarted during preparation. Close it and retry.' }
         }
         'Install' {
             $service=Get-BridgeService
             Assert-OwnedService $service
+            if (@(Get-BridgeProcesses).Count -ne 0) { throw 'A bridge process restarted during installation. Close it and rerun Setup.' }
             if ($null -ne $service -and $service.State -ne 'Stopped') {
                 throw 'The existing service restarted during installation. Stop it and rerun Setup.'
             }
@@ -154,6 +157,6 @@ try {
     exit 0
 } catch {
     # No config or credentials are printed or copied.
-    try { [IO.File]::WriteAllText($diagnostic,$_.Exception.Message,[Text.UTF8Encoding]::new($false)) } catch {}
+    try { Set-Content -LiteralPath $diagnostic -Value $_.Exception.Message -Encoding UTF8 } catch {}
     exit 1
 }

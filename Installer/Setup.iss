@@ -16,7 +16,7 @@ CloseApplications=yes
 RestartApplications=no
 UsePreviousAppDir=yes
 [Files]
-Source: "Service-Lifecycle.ps1"; Flags: dontcopy
+Source: "Service-Lifecycle.ps1"; Flags: dontcopy noencryption
 Source: "Service-Lifecycle.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Dirs]
@@ -38,7 +38,7 @@ function Lifecycle(Mode, ScriptPath: String): String;
 var
   Code: Integer;
   Args, ErrorPath: String;
-  ErrorText: AnsiString;
+  ErrorLines: TArrayOfString;
 begin
   Result := '';
   ErrorPath := ExpandConstant('{tmp}\iscsi-installer-error.txt');
@@ -51,10 +51,10 @@ begin
     Result := 'Could not start the service lifecycle helper.'
   else if Code <> 0 then
   begin
-    if LoadStringFromFile(ErrorPath, ErrorText) then
-      Result := UTF8ToString(ErrorText)
-    else
-      Result := 'Service lifecycle operation failed (exit ' + IntToStr(Code) + ').';
+    Result := 'Service lifecycle operation failed (exit ' + IntToStr(Code) + ').';
+    if LoadStringsFromFile(ErrorPath, ErrorLines) then
+      if GetArrayLength(ErrorLines) > 0 then
+        Result := Result + #13#10 + ErrorLines[0];
   end;
   if Result <> '' then Log(Mode + ': ' + Result);
 end;
@@ -75,7 +75,8 @@ begin
       Exit;
     end;
   end;
-  ExtractTemporaryFile('Service-Lifecycle.ps1');
+  if not FileExists(ExpandConstant('{tmp}\Service-Lifecycle.ps1')) then
+    ExtractTemporaryFile('Service-Lifecycle.ps1');
   Result := Lifecycle('Prepare', ExpandConstant('{tmp}\Service-Lifecycle.ps1'));
   if Result = '' then Prepared := True;
 end;
