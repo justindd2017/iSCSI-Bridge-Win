@@ -80,6 +80,7 @@ internal sealed class ChapLogin(SecurityOptions options,bool discovery)
     }
     internal static void Test()
     {
+        if(Convert.ToHexString(Digest(42,"0123456789ab",Enumerable.Range(0,32).Select(i=>(byte)i).ToArray()))!="703259A82FB358EEB6E5C1DADFDCD960")throw new Exception("CHAP MD5 known vector");
         var options=new SecurityOptions{ChapMode="Mutual",ChapName="initiator",ChapSecret="0123456789ab",MutualName="target",MutualSecret="abcdefghijkl"};
         options.Validate();
         var s=new ChapLogin(options,false);bool t=true;List<string> r=[];

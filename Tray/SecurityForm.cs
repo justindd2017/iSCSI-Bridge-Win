@@ -39,7 +39,7 @@ internal sealed class SecurityForm:Form
             var c=Config.Load(validateNetwork:false).Security;revision=c.Revision();
             chap.SelectedItem=c.ChapMode;name.Text=c.ChapName;secret.Text=c.ChapSecret;reverseName.Text=c.MutualName;reverseSecret.Text=c.MutualSecret;
             discovery.Checked=c.AuthenticateDiscovery;ipsec.SelectedItem=c.IpsecMode;key.Text=c.IpsecKey;
-            status.Text="Secrets are stored in the administrator/SYSTEM-only service configuration.";
+            status.Text="Secrets are DPAPI-protected in the administrator/SYSTEM-only service configuration.";
         }
         catch(Exception ex){status.Text=ex.Message;}
         RefreshControls();

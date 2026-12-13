@@ -72,7 +72,9 @@ internal static class Program
                     using(var stop=new CancellationTokenSource())
                     {
                         Console.CancelKeyPress+=(s,e)=>{e.Cancel=true;stop.Cancel();};
-                        try {new TargetServer(Config.Load()).Run(stop.Token).GetAwaiter().GetResult();}
+                        var consoleConfig=Config.Load();
+                        if(consoleConfig.Security.IpsecMode!="Off")throw new IOException("Required IPsec is supported only through the installed Windows service; console mode will not bypass the policy.");
+                        try {new TargetServer(consoleConfig).Run(stop.Token).GetAwaiter().GetResult();}
                         catch(OperationCanceledException){}
                     }
                     return 0;
