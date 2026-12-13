@@ -48,9 +48,9 @@ try {
     if ($new -ne $old) { [IO.File]::WriteAllText($setup,$new,[Text.UTF8Encoding]::new($false)) }
     $readme = Join-Path $PSScriptRoot 'README.md'
     $oldReadme = [IO.File]::ReadAllText($readme)
-    $rxReadme = [regex]'(?m)^\*\*Experimental — version [^\r\n]+?\.\*\*'
+    $rxReadme = [regex]'(?m)^\*\*Experimental \u2014 version [^\r\n]+?\.\*\*'
     if ($rxReadme.Matches($oldReadme).Count -ne 1) { throw 'Expected exactly one README version banner.' }
-    $newReadme = $rxReadme.Replace($oldReadme,"**Experimental — version $Version.**")
+    $newReadme = $rxReadme.Replace($oldReadme,("**Experimental " + [char]0x2014 + " version $Version.**"))
     if ($newReadme -ne $oldReadme) { [IO.File]::WriteAllText($readme,$newReadme,[Text.UTF8Encoding]::new($false)) }
     Invoke-Native git @('add','--','Installer/Setup.iss','README.md')
     Invoke-Native git @('diff','--cached','--check')
@@ -82,11 +82,21 @@ try {
     [IO.File]::WriteAllText($manifest,($info | ConvertTo-Json),[Text.UTF8Encoding]::new($false))
     if (-not $Notes) { $Notes = 'Windows x64 local build. Service and tray installer; automated local self-tests passed.' }
     $Notes = @($Notes,'',"Source commit: $sha","Installer SHA-256: $hash",'Experimental; physical device and interactive tray testing are separate.') -join [Environment]::NewLine
-    $arguments = @('release','create',$Version,$installer.FullName,$checksum,$manifest,'--repo',$repo,'--target',$sha,'--title',"iSCSI Bridge $Version",'--notes',$Notes)
+    $notesPath = Join-Path $PSScriptRoot 'dist\release-notes.txt'
+    [IO.File]::WriteAllText($notesPath,$Notes,[Text.UTF8Encoding]::new($false))
+    # Create the remote lightweight tag explicitly on the tested commit, with no force.
+    Invoke-Native git @('push','origin',"$($sha):refs/tags/$Version")
+    $actual = ((Invoke-Native gh @('api',"repos/$repo/git/ref/tags/$Version",'--jq','.object.sha')) -join '').Trim()
+    if ($actual -ne $sha) { throw "Release tag mismatch: expected $sha, got $actual. No release published." }
+    $arguments = @('release','create',$Version,$installer.FullName,$checksum,$manifest,'--repo',$repo,'--verify-tag','--title',"iSCSI Bridge $Version",'--notes-file',$notesPath)
     if ($Prerelease) { $arguments += '--prerelease' }
     Invoke-Native gh $arguments
-    $actual = ((Invoke-Native gh @('api',"repos/$repo/git/ref/tags/$Version",'--jq','.object.sha')) -join '').Trim()
-    if ($actual -ne $sha) { throw "Release tag mismatch: expected $sha, got $actual. Inspect release immediately." }
-    Invoke-Native gh @('release','view',$Version,'--repo',$repo,'--json','url,tagName,isDraft,assets')
+    $published = ((Invoke-Native gh @('release','view',$Version,'--repo',$repo,'--json','url,tagName,isDraft,assets')) -join [Environment]::NewLine) | ConvertFrom-Json
+    if ($published.tagName -ne $Version -or $published.isDraft) { throw 'Release was not published as requested.' }
+    $names = @($published.assets | ForEach-Object { $_.name })
+    foreach ($asset in @($installer.Name,'SHA256SUMS.txt','build-info.json')) {
+        if ($names -notcontains $asset) { throw "Release asset missing: $asset" }
+    }
+    Write-Host $published.url
     Write-Host "Published $Version from $sha"
 } finally { Pop-Location }
