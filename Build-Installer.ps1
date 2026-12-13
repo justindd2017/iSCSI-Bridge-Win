@@ -28,7 +28,7 @@ try {
         }
     }
     # Parse shipped scripts without executing administrative or registry operations.
-    foreach ($script in @('.\Installer\Manage.ps1','.\Installer\Configure-LtfsInitiator.ps1','.\Installer\Configure-Ipsec.ps1','.\Local-Build.ps1','.\Local-Release.ps1')) {
+    foreach ($script in @('.\Installer\Manage.ps1','.\Installer\Configure-LtfsInitiator.ps1','.\Installer\Configure-Ipsec.ps1','.\Installer\Service-Lifecycle.ps1','.\Local-Build.ps1','.\Local-Release.ps1')) {
         $tokens = $null
         $errors = $null
         $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path,[ref]$tokens,[ref]$errors)

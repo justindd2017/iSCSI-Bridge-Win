@@ -12,14 +12,23 @@ The installer is self-contained; Visual Studio, .NET SDK and Inno Setup are not 
 
 The installer creates the delayed-automatic LocalSystem service **IscsiTargets** (display name **iSCSI Targets Service**), starts it, and adds the Start menu shortcut **iSCSI Targets Service → Configure and list targets**. Default installation directory: C:\Program Files\IscsiTargets.
 
-### Upgrade or uninstall
+### In-place upgrade
 
-1. Unmount LTFS volumes and stop all applications using exported devices. Close the mapping manager and exit the tray before uninstalling.
-2. Disconnect the relevant iSCSI sessions and remove obsolete persistent/favorite target connections.
-3. Uninstall **iSCSI Targets Service** through Windows Settings → Apps → Installed apps. The current installer requires removal of the previous service before installing a newer build.
-4. Install the new artifact, then rediscover and reconnect the targets.
+1. Unmount LTFS and other filesystems, finish physical I/O, and disconnect all iSCSI initiators. Close or save any open settings windows.
+2. Run the newer IscsiTargets-Setup-x64.exe as administrator. No manual uninstall is required. Setup recognizes the existing service, retains its installation directory and SCM registration, closes the installed tray and waits for the old service process to exit before replacing files. An already-running service is restarted; an intentionally stopped service remains stopped. Fresh installs start automatically.
+3. Reopen the tray and reconnect initiators when installation is complete.
 
-Configuration and logs under C:\ProgramData\IscsiTargets are retained during normal uninstall. The installer does not revert Windows initiator registry settings.
+For an unattended deployment, after coordinating downtime:
+
+    IscsiTargets-Setup-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG
+
+Setup checks the existing service executable path and account, refuses a conflicting installation or a busy configuration helper, and never force-terminates a service executing physical I/O. A stop or startup failure is reported. If installation is canceled before copying, Setup attempts to resume the previously running service. If file replacement or startup fails, rerun Setup after correcting the error; automatic binary rollback is not implemented.
+
+The existing AppId, service name, machine registry mappings, configuration and logs under C:\ProgramData\IscsiTargets, DPAPI credentials and initiator settings are retained. The service reconciles its own firewall/IPsec rules at startup. The tray starts at sign-in, and interactive Setup offers to launch it immediately.
+
+### Uninstall
+
+Disconnect all initiators and unmount filesystems first, then uninstall through Windows Settings → Apps → Installed apps. Setup stops the service before removing its managed firewall policy and service registration. Configuration, credentials and mappings remain available for reinstall.
 
 **Upgrading from 0.1.6 or earlier:** IQNs now include readable device identity, so old hash-only target connections must be rediscovered. SATA disks are no longer exported.
 

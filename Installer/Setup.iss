@@ -13,7 +13,11 @@ OutputBaseFilename=IscsiTargets-Setup-x64
 Compression=lzma2
 SolidCompression=yes
 CloseApplications=yes
+RestartApplications=no
+UsePreviousAppDir=yes
 [Files]
+Source: "Service-Lifecycle.ps1"; Flags: dontcopy
+Source: "Service-Lifecycle.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Dirs]
 Name: "{commonappdata}\IscsiTargets"
@@ -25,21 +29,90 @@ Name: "{group}\Manage device mappings"; Filename: "{app}\Tray\IscsiTargetsTray.e
 Name: "{group}\Network and firewall settings"; Filename: "{app}\Tray\IscsiTargetsTray.exe"; Parameters: "--network"
 Name: "{group}\Configure and list targets"; Filename: "powershell.exe"; Parameters: "-NoExit -ExecutionPolicy Bypass -File ""{app}\Manage.ps1"""
 [Run]
-Filename: "{sys}\icacls.exe"; Parameters: """{commonappdata}\IscsiTargets"" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F"; Flags: runhidden; StatusMsg: "Securing configuration..."
-Filename: "{app}\IscsiTargets.exe"; Parameters: "--init"; Flags: runhidden
-Filename: "{sys}\sc.exe"; Parameters: "create IscsiTargets binPath= ""\""{app}\IscsiTargets.exe\"""" start= delayed-auto DisplayName= ""iSCSI Targets Service"""; Flags: runhidden
-Filename: "{sys}\sc.exe"; Parameters: "description IscsiTargets ""Exports eligible local SCSI and SAS devices over iSCSI."""; Flags: runhidden
-Filename: "{sys}\sc.exe"; Parameters: "start IscsiTargets"; Flags: runhidden
 Filename: "{app}\Tray\IscsiTargetsTray.exe"; Description: "Start iSCSI Bridge tray"; Flags: postinstall nowait runasoriginaluser skipifsilent
-[UninstallRun]
-Filename: "{app}\IscsiTargets.exe"; Parameters: "--remove-firewall"; Flags: runhidden; RunOnceId: "RemoveManagedFirewall"
-Filename: "{sys}\sc.exe"; Parameters: "stop IscsiTargets"; Flags: runhidden; RunOnceId: "StopService"
-Filename: "{sys}\sc.exe"; Parameters: "delete IscsiTargets"; Flags: runhidden; RunOnceId: "DeleteService"
 [Code]
-function InitializeSetup(): Boolean;
-var Code: Integer;
+var
+  Prepared, CopyStarted: Boolean;
+
+function Lifecycle(Mode, ScriptPath: String): String;
+var
+  Code: Integer;
+  Args, ErrorPath: String;
+  ErrorText: AnsiString;
 begin
-  Exec(ExpandConstant('{sys}\sc.exe'), 'query IscsiTargets', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  Result := Code <> 0;
-  if not Result then MsgBox('Uninstall the existing service before installing this version. Configuration is retained.', mbError, MB_OK);
+  Result := '';
+  ErrorPath := ExpandConstant('{tmp}\iscsi-installer-error.txt');
+  DeleteFile(ErrorPath);
+  Args := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+    ScriptPath + '" -Mode ' + Mode + ' -InstallDir "' +
+    ExpandConstant('{app}') + '" -StateDir "' + ExpandConstant('{tmp}') + '"';
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    Args, '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    Result := 'Could not start the service lifecycle helper.'
+  else if Code <> 0 then
+  begin
+    if LoadStringFromFile(ErrorPath, ErrorText) then
+      Result := UTF8ToString(ErrorText)
+    else
+      Result := 'Service lifecycle operation failed (exit ' + IntToStr(Code) + ').';
+  end;
+  if Result <> '' then Log(Mode + ': ' + Result);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if Prepared then Exit;
+  if RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\IscsiTargets') and
+     not WizardSilent then
+  begin
+    if MsgBox('Setup will upgrade the existing iSCSI Bridge service in place.' + #13#10 +
+      'Unmount LTFS and other filesystems, finish device I/O, and disconnect all initiators before continuing.' + #13#10 +
+      'Configuration and device mappings will be retained. Continue?',
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
+    begin
+      Result := 'Upgrade canceled before stopping the existing service.';
+      Exit;
+    end;
+  end;
+  ExtractTemporaryFile('Service-Lifecycle.ps1');
+  Result := Lifecycle('Prepare', ExpandConstant('{tmp}\Service-Lifecycle.ps1'));
+  if Result = '' then Prepared := True;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ErrorText: String;
+begin
+  if CurStep = ssInstall then CopyStarted := True;
+  if CurStep = ssPostInstall then
+  begin
+    ErrorText := Lifecycle('Install', ExpandConstant('{tmp}\Service-Lifecycle.ps1'));
+    if ErrorText <> '' then
+      RaiseException('Files were installed, but service configuration/start failed. Settings were retained. Rerun Setup after correcting the problem.' + #13#10 + ErrorText);
+  end;
+end;
+
+procedure DeinitializeSetup;
+var
+  ErrorText: String;
+begin
+  { Never start a potentially partially replaced executable after a copy failure. }
+  if not CopyStarted and FileExists(ExpandConstant('{tmp}\iscsi-upgrade-state.json')) then
+  begin
+    ErrorText := Lifecycle('Resume', ExpandConstant('{tmp}\Service-Lifecycle.ps1'));
+    if ErrorText <> '' then Log('Could not resume original service: ' + ErrorText);
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  ErrorText: String;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    ErrorText := Lifecycle('Uninstall', ExpandConstant('{app}\Service-Lifecycle.ps1'));
+    if ErrorText <> '' then
+      RaiseException('Cannot safely uninstall the service. ' + ErrorText);
+  end;
 end;
