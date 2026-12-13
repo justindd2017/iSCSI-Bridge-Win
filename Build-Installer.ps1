@@ -15,6 +15,9 @@ try {
     if ($LASTEXITCODE) { throw 'Publish failed' }
     & .\publish\IscsiTargets.exe --self-test
     if ($LASTEXITCODE) { throw 'Self-test failed' }
+    dotnet publish .\Tray\IscsiTargetsTray.csproj -c $Configuration -r win-x64 --self-contained true -o publish\Tray
+    if ($LASTEXITCODE) { throw 'Tray publish failed' }
+    if (!(Test-Path .\publish\Tray\IscsiTargetsTray.exe)) { throw 'Missing tray executable' }
     Copy-Item .\Installer\Manage.ps1,.\Installer\Configure-LtfsInitiator.ps1 .\publish\
     $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
     if (-not (Test-Path $iscc)) { throw 'Install Inno Setup 6 first.' }

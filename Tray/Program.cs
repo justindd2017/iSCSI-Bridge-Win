@@ -1,0 +1,166 @@
+using System.Diagnostics;
+using System.Security.Principal;
+using IscsiTargets;
+
+namespace IscsiTargetsTray;
+
+internal static class Program
+{
+    [STAThread]
+    static void Main(string[] args)
+    {
+        ApplicationConfiguration.Initialize();
+        if(args.Contains("--manage"))
+        {
+            using var identity=WindowsIdentity.GetCurrent();
+            if(!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+            {
+                LaunchManager();return;
+            }
+            using var mutex=new Mutex(true,@"Global\IscsiTargetsMappingManager",out bool first);
+            if(!first){MessageBox.Show("The device mapping manager is already open.");return;}
+            Application.Run(new MappingForm());
+            return;
+        }
+        using var trayMutex=new Mutex(true,@"Local\IscsiTargetsTray",out bool unique);
+        if(!unique)return;
+        Application.Run(new TrayContext());
+    }
+    internal static void LaunchManager()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(Environment.ProcessPath!,"--manage"){UseShellExecute=true,Verb="runas"});
+        }
+        catch(System.ComponentModel.Win32Exception e)when(e.NativeErrorCode==1223){}
+        catch(Exception e){MessageBox.Show(e.Message,"iSCSI Bridge",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+    }
+}
+internal sealed class TrayContext:ApplicationContext
+{
+    readonly NotifyIcon icon;
+    readonly ContextMenuStrip menu=new();
+    readonly ToolStripMenuItem status=new("Service status unknown"){Enabled=false};
+    readonly System.Windows.Forms.Timer timer=new(){Interval=3000};
+    public TrayContext()
+    {
+        menu.Items.Add(status);
+        menu.Items.Add("Manage device mappings…",null,(_,_)=>Program.LaunchManager());
+        menu.Items.Add("Open Windows iSCSI Initiator",null,(_,_)=>{
+            try{Process.Start(new ProcessStartInfo("iscsicpl.exe"){UseShellExecute=true});}
+            catch(Exception e){MessageBox.Show(e.Message);}
+        });
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Exit tray (service keeps running)",null,(_,_)=>ExitThread());
+        icon=new NotifyIcon{Icon=SystemIcons.Application,Text="iSCSI Bridge",Visible=true,ContextMenuStrip=menu};
+        icon.DoubleClick+=(_,_)=>Program.LaunchManager();
+        timer.Tick+=(_,_)=>RefreshStatus();timer.Start();RefreshStatus();
+    }
+    void RefreshStatus()
+    {
+        try
+        {
+            var inv=MappingStore.ReadInventory();
+            bool live=inv!=null&&DateTimeOffset.UtcNow-inv.Updated<TimeSpan.FromSeconds(15);
+            status.Text=live?$"{inv!.Devices.Count(d=>d.Enabled)} mapped / {inv.Devices.Count(d=>d.Reserved)} reserved":"Service inventory unavailable";
+            icon.Text="iSCSI Bridge: "+status.Text;
+        }
+        catch{status.Text="Service inventory unavailable";icon.Text="iSCSI Bridge";}
+    }
+    protected override void ExitThreadCore(){timer.Stop();timer.Dispose();icon.Visible=false;icon.Dispose();menu.Dispose();base.ExitThreadCore();}
+}
+internal sealed class MappingForm:Form
+{
+    readonly ListView list=new(){Dock=DockStyle.Fill,View=View.Details,CheckBoxes=true,FullRowSelect=true,HideSelection=false};
+    readonly Label info=new(){Dock=DockStyle.Fill,AutoSize=false,Padding=new Padding(8),TextAlign=ContentAlignment.MiddleLeft};
+    readonly Button apply=new(){Text="Apply mappings",AutoSize=true,Enabled=false};
+    readonly Button refresh=new(){Text="Refresh / discard edits",AutoSize=true};
+    readonly System.Windows.Forms.Timer timer=new(){Interval=3000};
+    bool loading,dirty,live;
+    string[]? loadedSelection;
+    public MappingForm()
+    {
+        Text="iSCSI Bridge — physical device mappings";
+        MinimumSize=new Size(760,420);Size=new Size(1050,550);StartPosition=FormStartPosition.CenterScreen;
+        list.Columns.Add("Export",70);list.Columns.Add("Device",260);list.Columns.Add("Type",85);list.Columns.Add("Status",225);list.Columns.Add("Target IQN",350);
+        var header=new Label{Dock=DockStyle.Fill,Text="Checked devices are offered to iSCSI initiators. Only connected devices hold a native reservation. Uncheck to stop exporting and release the reservation.",Padding=new Padding(8),AutoSize=false};
+        var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft,Padding=new Padding(6)};
+        buttons.Controls.Add(apply);buttons.Controls.Add(refresh);
+        var table=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4};
+        table.RowStyles.Add(new RowStyle(SizeType.Absolute,56));table.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        table.RowStyles.Add(new RowStyle(SizeType.Absolute,56));table.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
+        table.Controls.Add(header,0,0);table.Controls.Add(list,0,1);table.Controls.Add(info,0,2);table.Controls.Add(buttons,0,3);
+        Controls.Add(table);
+        list.ItemCheck+=(_,e)=>{
+            if(loading)return;
+            var row=(MappingRow)list.Items[e.Index].Tag!;
+            // An ineligible/missing device may be unchecked, but cannot be newly selected.
+            if(e.NewValue==CheckState.Checked&&!row.Eligible&&!row.Enabled){e.NewValue=e.CurrentValue;return;}
+            dirty=true;apply.Enabled=live;
+        };
+        refresh.Click+=(_,_)=>{if(!dirty||MessageBox.Show("Discard unapplied edits?","iSCSI Bridge",MessageBoxButtons.YesNo)==DialogResult.Yes){dirty=false;LoadRows();}};
+        apply.Click+=(_,_)=>Apply();
+        timer.Tick+=(_,_)=>{if(!dirty)LoadRows();else UpdateLive();};timer.Start();
+        FormClosed+=(_,_)=>timer.Dispose();
+        FormClosing+=(_,e)=>{if(dirty&&MessageBox.Show("Discard unapplied edits?","iSCSI Bridge",MessageBoxButtons.YesNo)!=DialogResult.Yes)e.Cancel=true;};
+        LoadRows();
+    }
+    void UpdateLive()
+    {
+        try{var inv=MappingStore.ReadInventory();live=inv!=null&&DateTimeOffset.UtcNow-inv.Updated<TimeSpan.FromSeconds(15);}
+        catch{live=false;}
+        apply.Enabled=dirty&&live;
+        if(!live)info.Text="Service inventory unavailable or stale. Start the service and refresh before applying.";
+    }
+    void LoadRows()
+    {
+        loading=true;list.BeginUpdate();
+        try
+        {
+            var inv=MappingStore.ReadInventory();loadedSelection=MappingStore.ReadSelection();
+            live=inv!=null&&DateTimeOffset.UtcNow-inv.Updated<TimeSpan.FromSeconds(15);
+            list.Items.Clear();
+            var rows=(inv?.Devices??[]).ToList();
+            foreach(var name in loadedSelection??[])
+                if(!rows.Any(r=>r.Name.Equals(name,StringComparison.OrdinalIgnoreCase)))
+                    rows.Add(new(name,"Unknown",name,"",false,true,false,"Not currently detected"));
+            foreach(var row in rows.OrderBy(r=>r.Kind).ThenBy(r=>r.Description))
+            {
+                bool enabled=loadedSelection==null?row.Enabled:loadedSelection.Contains(row.Name,StringComparer.OrdinalIgnoreCase);
+                var item=new ListViewItem(""){Tag=row with{Enabled=enabled},Checked=enabled};
+                item.SubItems.Add(row.Description);item.SubItems.Add(row.Kind);
+                item.SubItems.Add(row.Reserved?(enabled?"Reserved / connecting":"Releasing reservation"):
+                    !row.Eligible?row.Reason:enabled?"Mapped, not reserved":"Local / not exported");
+                item.SubItems.Add(row.Name);item.ToolTipText=row.Path;
+                list.Items.Add(item);
+            }
+            info.Text=!live?"Service inventory unavailable or stale. Start the service and refresh before applying.":
+                loadedSelection==null?"Legacy automatic export is active. Apply to save an explicit selection; newly discovered devices will then be disabled by default.":
+                "Selection is saved machine-wide in the registry. A connected device is released only after outstanding physical I/O finishes.";
+        }
+        catch(Exception e){live=false;info.Text=e.Message;}
+        finally{list.EndUpdate();loading=false;apply.Enabled=dirty&&live;}
+        // Allow committing the initial explicit selection without toggling a checkbox.
+        if(live&&loadedSelection==null)apply.Enabled=true;
+    }
+    void Apply()
+    {
+        try
+        {
+            UpdateLive();if(!live)return;
+            var current=MappingStore.ReadSelection();
+            if((current==null)!=(loadedSelection==null)||!(current??[]).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(loadedSelection??[]))
+                throw new IOException("Mappings changed in another process. Refresh before applying.");
+            var selected=list.CheckedItems.Cast<ListViewItem>().Select(i=>((MappingRow)i.Tag!).Name).ToArray();
+            var inv=MappingStore.ReadInventory();
+            var removed=(inv?.Devices??[]).Where(r=>r.Reserved&&!selected.Contains(r.Name,StringComparer.OrdinalIgnoreCase)).ToArray();
+            if(removed.Length>0&&MessageBox.Show("These devices have active or connecting iSCSI sessions:\n\n"+
+                string.Join("\n",removed.Select(r=>r.Description))+
+                "\n\nUnmount filesystems and disconnect clients before removing mappings. Force removal can interrupt I/O and cause data loss. Continue?",
+                "Disconnect selected targets?",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            MappingStore.WriteSelection(selected);dirty=false;LoadRows();
+            MessageBox.Show("Mappings saved. The running service applies changes automatically. Reservations in use may take time to drain.","iSCSI Bridge");
+        }
+        catch(Exception e){MessageBox.Show(e.Message,"Unable to apply mappings",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+    }
+}

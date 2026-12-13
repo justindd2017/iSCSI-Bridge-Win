@@ -4,6 +4,8 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "IscsiTargets", "IscsiTargets\IscsiTargets.csproj", "{951C7DFE-2961-43E4-9D6E-A1C837A8F667}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "IscsiTargetsTray", "Tray\IscsiTargetsTray.csproj", "{D28A9A24-18E3-4A78-BF71-43171ADCBCE5}"
+EndProject
 Global
  GlobalSection(SolutionConfigurationPlatforms) = preSolution
   Debug|x64 = Debug|x64
@@ -14,5 +16,9 @@ Global
   {951C7DFE-2961-43E4-9D6E-A1C837A8F667}.Debug|x64.Build.0 = Debug|x64
   {951C7DFE-2961-43E4-9D6E-A1C837A8F667}.Release|x64.ActiveCfg = Release|x64
   {951C7DFE-2961-43E4-9D6E-A1C837A8F667}.Release|x64.Build.0 = Release|x64
+  {D28A9A24-18E3-4A78-BF71-43171ADCBCE5}.Debug|x64.ActiveCfg = Debug|x64
+  {D28A9A24-18E3-4A78-BF71-43171ADCBCE5}.Debug|x64.Build.0 = Debug|x64
+  {D28A9A24-18E3-4A78-BF71-43171ADCBCE5}.Release|x64.ActiveCfg = Release|x64
+  {D28A9A24-18E3-4A78-BF71-43171ADCBCE5}.Release|x64.Build.0 = Release|x64
  EndGlobalSection
 EndGlobal

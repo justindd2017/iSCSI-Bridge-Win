@@ -2,7 +2,7 @@
 
 A Windows 11 x64 service that exports physical SCSI/SAS devices over iSCSI, including LTO tape drives and medium changers. Uses native Windows SCSI pass-through rather than emulating a disk image.
 
-**Experimental — version 0.1a-dev (unreleased; dead-peer detection).** Intended for trusted storage networks and testing. Do not use for irreplaceable data without validating the complete workflow.
+**Experimental — version 0.1b-dev (unreleased; tray device mapping).** Intended for trusted storage networks and testing. Do not use for irreplaceable data without validating the complete workflow.
 
 ## Download and install
 
@@ -39,13 +39,25 @@ Devices whose bus type is unavailable or unknown may qualify through a confirmed
 
 The service requires a read/write native Windows device handle with no sharing before acknowledging a successful normal iSCSI login. If the device is already in use or the driver refuses an exclusive open, login fails; there is no shared-open fallback. Discovery does not reserve hardware. The handle is retained throughout the session and released on logout or connection failure after any in-flight physical command returns. This policy applies equally to disks, tape drives and changers.
 
-The service discovers devices automatically using SetupAPI and DOS device aliases, deduplicates by SCSI address when available, and publishes eligible targets. It does not offline disks automatically. Never bring an exported disk online on the target host while connected.
+The service discovers devices automatically using SetupAPI and DOS device aliases, deduplicates by SCSI address when available, and publishes selected eligible targets. It does not offline disks automatically. Never bring an exported disk online on the target host while connected.
+
+## Tray application and persistent device mappings
+
+The installer adds the iSCSI Bridge tray at Windows sign-in and Start menu shortcuts. Double-click the tray icon or choose **Manage device mappings**. The tray runs without elevation; the manager requests administrator approval to edit machine-wide settings.
+
+- Check devices to advertise them as iSCSI targets. Checked but disconnected devices remain unreserved.
+- Uncheck devices to remove their export. If connected, unmount and disconnect first. The manager warns before forcibly removing a connected mapping; the service closes its session and releases the native handle when outstanding physical I/O returns. This can interrupt an active filesystem and should not be used as a normal eject procedure.
+- Apply saves an atomic REG_MULTI_SZ value named EnabledTargets under HKLM\SOFTWARE\IscsiTargets (64-bit registry). The value persists across reboot, service restart and uninstall/reinstall. Missing value preserves the pre-upgrade automatic export policy and legacy DisabledTargets; applying creates an explicit allowlist, including an empty list if no devices are checked. The explicit list replaces the old JSON DisabledTargets policy, but never bypasses hardware eligibility checks.
+- New devices are not exported automatically after an explicit selection is saved. A missing/offline selected device remains in the list until removed. Hardware reenumeration can change an IQN; review and select the new identity rather than automatically mapping different hardware.
+- The service checks mappings before login and physical commands, and polls active mappings every 500 ms. There is no service restart for mapping changes. A physical SCSI command in progress is not canceled.
+- The read-only tray status uses a service-published registry inventory; a stale inventory is marked unavailable. Only administrators/SYSTEM can modify the mapping key under normal Windows registry permissions.
+- Exiting the tray does not stop the Windows service or change the saved mappings. Uninstall removes the tray startup entry but preserves device mappings.
 
 ## Connect to a target
 
 ### Same computer (loopback)
 
-1. Open the Start menu management shortcut and select **1. List physical targets**.
+1. Open the tray device mapping manager, check the desired devices and apply. The existing command-line management shortcut can also list physical targets.
 2. Open Windows **iSCSI Initiator** (iscsicpl.exe). Start the Microsoft iSCSI Initiator service if prompted.
 3. On the Discovery tab, add the portal 127.0.0.1, TCP port 3260.
 4. On the Targets tab, refresh, select the desired IQN and connect.

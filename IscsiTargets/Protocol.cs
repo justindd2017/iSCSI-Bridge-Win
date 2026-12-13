@@ -38,16 +38,19 @@ internal sealed class Pdu
     public void Text(IEnumerable<string> pairs)=>Data=Encoding.UTF8.GetBytes(string.Join('\0',pairs)+"\0");
 }
 
-internal sealed class TargetServer(Config config, Func<List<Device>>? testDevices=null, Func<byte[],bool,bool,byte[],int,ScsiResult>? testExecute=null, Func<Device,SafeFileHandle>? testOpen=null)
+internal sealed class TargetServer(Config config, Func<List<Device>>? testDevices=null, Func<byte[],bool,bool,byte[],int,ScsiResult>? testExecute=null, Func<Device,SafeFileHandle>? testOpen=null, Func<Device,bool>? testAllowed=null)
 {
     const int MaxTransfer=16*1024*1024, Segment=1024*1024, BurstLimit=4*1024*1024;
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string,byte> Claims=new();
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string,Device> Claims=new(StringComparer.OrdinalIgnoreCase);
     readonly SemaphoreSlim slots=new(16);
     int nextSession=0;
     public async Task Run(CancellationToken ct)
     {
         var listener=new TcpListener(IPAddress.Parse(config.BindAddress),config.Port);
         listener.Start();
+        using var lifetime=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        List<Task> sessions=[];
+        Task inventory=testDevices==null?Task.Run(()=>InventoryLoop(lifetime.Token)):Task.CompletedTask;
         Program.Log($"Listening on {listener.LocalEndpoint}");
         try
         {
@@ -57,18 +60,59 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
                 var remote=((IPEndPoint)client.Client.RemoteEndPoint!).Address;
                 if(!(IPAddress.IsLoopback(remote)||config.AllowedClients.Contains(remote.ToString()))||!slots.Wait(0))
                 {Program.Log($"Connection refused from {remote}: client not allowed or session limit reached");client.Dispose();continue;}
-                _=Task.Run(async()=>
+                sessions.RemoveAll(t=>t.IsCompleted);
+                sessions.Add(Task.Run(async()=>
                 {
                     using(client)
                     try { await Session(client,ct); }
                     catch(Exception ex) { Program.Log("Session: "+ex.Message); }
                     finally {slots.Release();}
-                });
+                }));
             }
         }
-        finally {listener.Stop();}
+        finally
+        {
+            listener.Stop();lifetime.Cancel();
+            await Task.WhenAll(sessions);
+            await inventory;
+        }
     }
-    List<Device> Available()=>(testDevices?.Invoke()??Storage.Scan()).Where(d=>d.Eligible&&!config.DisabledTargets.Contains(d.Name,StringComparer.OrdinalIgnoreCase)&&!config.DisabledTargets.Contains(Storage.LegacyName(d.Path),StringComparer.OrdinalIgnoreCase)).ToList();
+    bool Allowed(Device d,string[]? selection)=>testAllowed?.Invoke(d)??MappingStore.Selected(d.Name,Storage.LegacyName(d.Path),selection,config.DisabledTargets);
+    bool AllowedNow(Device d)
+    {
+        try{return Allowed(d,testDevices==null?MappingStore.ReadSelection():null);}
+        catch(Exception ex){Program.Log("Mapping registry read failed; denying export: "+ex.Message);return false;}
+    }
+    List<Device> Inventory()
+    {
+        Device[] reserved=Claims.Values.ToArray();
+        // Preserve the known identity of a claimed device, even when metadata opens are refused.
+        return reserved.Concat(testDevices?.Invoke()??Storage.Scan(reserved:reserved)).DistinctBy(d=>d.Name,StringComparer.OrdinalIgnoreCase).ToList();
+    }
+    List<Device> Available()
+    {
+        try
+        {
+            var selection=testDevices==null?MappingStore.ReadSelection():null;
+            return Inventory().Where(d=>d.Eligible&&Allowed(d,selection)).ToList();
+        }
+        catch(Exception ex){Program.Log("Mapping discovery failed: "+ex.Message);return [];}
+    }
+    async Task InventoryLoop(CancellationToken ct)
+    {
+        while(!ct.IsCancellationRequested)
+        {
+            try
+            {
+                var selection=MappingStore.ReadSelection();
+                var devices=Inventory().Select(d=>new MappingRow(d.Name,d.Kind,d.Description,d.Path,d.Eligible,
+                    Allowed(d,selection),Claims.ContainsKey(d.Name),d.Reason)).ToArray();
+                MappingStore.Publish(new(DateTimeOffset.UtcNow,devices));
+            }
+            catch(Exception ex){Program.Log("Inventory update failed: "+ex.Message);}
+            try{await Task.Delay(TimeSpan.FromSeconds(3),ct);}catch(OperationCanceledException){break;}
+        }
+    }
     async Task Session(TcpClient client,CancellationToken serviceToken)
     {
         string remote=client.Client.RemoteEndPoint?.ToString()??"unknown";
@@ -79,9 +123,27 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
         client.Client.SetSocketOption(SocketOptionLevel.Tcp,SocketOptionName.TcpKeepAliveTime,config.IdleProbeSeconds);
         client.Client.SetSocketOption(SocketOptionLevel.Tcp,SocketOptionName.TcpKeepAliveInterval,5);
         client.Client.SetSocketOption(SocketOptionLevel.Tcp,SocketOptionName.TcpKeepAliveRetryCount,3);
-        using var registration=serviceToken.Register(()=>client.Dispose());
+        using var sessionStop=CancellationTokenSource.CreateLinkedTokenSource(serviceToken);
+        using var registration=sessionStop.Token.Register(()=>client.Dispose());
         var s=client.GetStream();
-        CancellationToken ct=serviceToken;
+        CancellationToken ct=sessionStop.Token;
+        Task mappingMonitor=Task.CompletedTask;
+        async Task WatchMapping(Device d)
+        {
+            try
+            {
+                while(!ct.IsCancellationRequested)
+                {
+                    if(!AllowedNow(d))
+                    {
+                        Program.Log($"Mapping disabled; disconnecting {d.Name}; reservation drains after physical I/O");
+                        sessionStop.Cancel();return;
+                    }
+                    await Task.Delay(500,ct);
+                }
+            }
+            catch(OperationCanceledException)when(ct.IsCancellationRequested){}
+        }
         string? claimed=null;
         SafeFileHandle? handle=null;
         Device? device=null;
@@ -240,7 +302,7 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
                     {
                         device=Available().FirstOrDefault(d=>d.Name==target);
                         if(device==null){p.H[36]=2;p.H[37]=3;invalid=true;rejection="Target unavailable or disabled";}
-                        else if(!Claims.TryAdd(device.Name,0)){p.H[36]=2;p.H[37]=6;invalid=true;rejection="Target already claimed";}
+                        else if(!Claims.TryAdd(device.Name,device)){p.H[36]=2;p.H[37]=6;invalid=true;rejection="Target already claimed";}
                         else
                         {
                             claimed=device.Name;
@@ -248,7 +310,9 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
                             {
                                 handle=testOpen!=null?testOpen(device):Storage.OpenExclusive(device);
                                 if(handle.IsInvalid||handle.IsClosed)throw new IOException("Invalid exclusive device handle");
+                                if(!AllowedNow(device))throw new IOException("Mapping disabled during acquisition");
                                 Program.Log($"Exclusive native handle acquired before login: {device.Path}, target={device.Name}");
+                                mappingMonitor=Task.Run(()=>WatchMapping(device));
                             }
                             catch(Exception ex)
                             {
@@ -348,6 +412,8 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
                                 }
                             }
                         }
+                        ct.ThrowIfCancellationRequested();
+                        if(!AllowedNow(device))throw new IOException("Device mapping disabled");
                         byte[] cdb=q.H[32..48];
                         var clock=System.Diagnostics.Stopwatch.StartNew();
                         ScsiResult result=q.H.AsSpan(8,8).IndexOfAnyExcept((byte)0)>=0
@@ -389,6 +455,8 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
         }
         finally
         {
+            sessionStop.Cancel();
+            await mappingMonitor;
             ReleaseDevice();
         }
     }
@@ -646,6 +714,52 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
             }
             finally{listener.Stop();File.Delete(path);}
         }
+    }
+    internal static async Task TestMappingRevocation()
+    {
+        using var ct=new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        string path=Path.GetTempFileName();
+        const string iqn="iqn.2026-12.local.iscsitargets:map-test";
+        int enabled=1;
+        var server=new TargetServer(new Config(),()=>[new Device(path,"Tape",iqn,"Mapping test",true,"Available")],
+            testOpen:d=>File.OpenHandle(d.Path,FileMode.Open,FileAccess.ReadWrite,FileShare.None),
+            testAllowed:_=>Volatile.Read(ref enabled)==1);
+        var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();
+        try
+        {
+            async Task<(TcpClient Client,Task Session,Pdu Response)> Login()
+            {
+                var client=new TcpClient();await client.ConnectAsync(IPAddress.Loopback,((IPEndPoint)listener.LocalEndpoint).Port,ct.Token);
+                var accepted=await listener.AcceptTcpClientAsync(ct.Token);
+                async Task Run(){using(accepted)await server.Session(accepted,ct.Token);}
+                var task=Run();
+                var p=new Pdu();p.H[0]=0x43;p.H[1]=0x87;p.H[8]=0x80;p.H[13]=1;p.Set(16,1);p.Set(24,100);
+                p.Text(["InitiatorName=iqn.2026-12.local:test","SessionType=Normal","TargetName="+iqn,"HeaderDigest=None","DataDigest=None"]);
+                await p.Send(client.GetStream(),ct.Token);
+                return (client,task,await Pdu.Read(client.GetStream(),ct.Token));
+            }
+            var first=await Login();
+            using(first.Client)
+            {
+                if(first.Response.H[36]!=0)throw new Exception("Enabled target login");
+                Volatile.Write(ref enabled,0);
+                try{await first.Session.WaitAsync(ct.Token);}
+                catch(Exception ex)when(ex is IOException or OperationCanceledException or ObjectDisposedException or SocketException){}
+                if(Claims.ContainsKey(iqn))throw new Exception("Mapping revocation did not release claim");
+                using(File.OpenHandle(path,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){}
+            }
+            var blocked=await Login();
+            using(blocked.Client){if(blocked.Response.H[36]==0)throw new Exception("Disabled target accepted login");await blocked.Session.WaitAsync(ct.Token);}
+            Volatile.Write(ref enabled,1);
+            var again=await Login();
+            using(again.Client)
+            {
+                if(again.Response.H[36]!=0)throw new Exception("Re-enabled target login");
+                again.Client.Dispose();
+                try{await again.Session.WaitAsync(ct.Token);}catch(IOException){}
+            }
+        }
+        finally{listener.Stop();File.Delete(path);}
     }
     static int Parse(string v,int fallback)=>int.TryParse(v,out int n)&&n>0?n:fallback;
 }

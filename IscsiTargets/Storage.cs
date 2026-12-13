@@ -186,8 +186,9 @@ internal static unsafe class Storage
         ((bus is null or 0) && adapterBus is 1 or 10);
     internal static bool IsEligible(string kind,uint? bus,uint? adapterBus,bool offline) =>
         SupportsTransport(kind,bus,adapterBus) && (kind!="Disk" || offline);
-    public static List<Device> Scan(Action<string>? diagnostic=null)
+    public static List<Device> Scan(Action<string>? diagnostic=null, IEnumerable<Device>? reserved=null)
     {
+        var claimedPaths=(reserved??[]).Select(d=>d.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         List<Device> result=[];
         HashSet<string> addresses=new(StringComparer.OrdinalIgnoreCase);
         foreach(var (suffix,kind,prefix) in new[]{("07","Disk","PhysicalDrive"),("0b","Tape","Tape"),("10","Changer","Changer")})
@@ -199,6 +200,7 @@ internal static unsafe class Storage
             bool interfaceAddressUnknown=false;
             foreach(var (path,alias) in interfaces.Select(p=>(p,false)).Concat(aliases.Select(p=>(p,true))))
             {
+                if(claimedPaths.Contains(path))continue;
                 using var metadata=CreateFileW(path,0,3,0,3,0,0);
                 int openError=metadata.IsInvalid?Marshal.GetLastWin32Error():0;
                 byte[]? d=metadata.IsInvalid?null:Property(metadata,0);

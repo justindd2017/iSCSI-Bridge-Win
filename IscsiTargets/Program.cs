@@ -157,6 +157,9 @@ internal static class Program
                     Console.WriteLine("Exclusive acquisition, rejection and release socket self-tests passed");
                     TargetServer.TestIdleTimeout().GetAwaiter().GetResult();
                     Console.WriteLine("Idle heartbeat and timeout release tests passed for tape, disk and changer");
+                    MappingStore.Test();
+                    TargetServer.TestMappingRevocation().GetAwaiter().GetResult();
+                    Console.WriteLine("Registry mapping persistence and live revocation self-tests passed");
                     TargetServer.TestTapeTransfers().GetAwaiter().GetResult();
                     Console.WriteLine("Large tape transfer and residual socket self-tests passed");
                     return 0;
