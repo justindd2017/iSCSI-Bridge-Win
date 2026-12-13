@@ -17,7 +17,7 @@ internal static class Program
             {
                 LaunchManager();return;
             }
-            using var mutex=new Mutex(true,@"Global\IscsiTargetsMappingManager",out bool first);
+            using var mutex=new Mutex(true,@"Local\IscsiTargetsMappingManager",out bool first);
             if(!first){MessageBox.Show("The device mapping manager is already open.");return;}
             Application.Run(new MappingForm());
             return;
@@ -71,7 +71,7 @@ internal sealed class TrayContext:ApplicationContext
 }
 internal sealed class MappingForm:Form
 {
-    readonly ListView list=new(){Dock=DockStyle.Fill,View=View.Details,CheckBoxes=true,FullRowSelect=true,HideSelection=false};
+    readonly ListView list=new(){Dock=DockStyle.Fill,View=View.Details,CheckBoxes=true,FullRowSelect=true,HideSelection=false,ShowItemToolTips=true};
     readonly Label info=new(){Dock=DockStyle.Fill,AutoSize=false,Padding=new Padding(8),TextAlign=ContentAlignment.MiddleLeft};
     readonly Button apply=new(){Text="Apply mappings",AutoSize=true,Enabled=false};
     readonly Button refresh=new(){Text="Refresh / discard edits",AutoSize=true};
@@ -154,8 +154,9 @@ internal sealed class MappingForm:Form
             var selected=list.CheckedItems.Cast<ListViewItem>().Select(i=>((MappingRow)i.Tag!).Name).ToArray();
             var inv=MappingStore.ReadInventory();
             var removed=(inv?.Devices??[]).Where(r=>r.Reserved&&!selected.Contains(r.Name,StringComparer.OrdinalIgnoreCase)).ToArray();
-            if(removed.Length>0&&MessageBox.Show("These devices have active or connecting iSCSI sessions:\n\n"+
-                string.Join("\n",removed.Select(r=>r.Description))+
+            var disabled=list.Items.Cast<ListViewItem>().Where(i=>!i.Checked&&((MappingRow)i.Tag!).Enabled).ToArray();
+            if((removed.Length>0||disabled.Length>0)&&MessageBox.Show("Removing exports can disconnect an active or newly connected iSCSI session. Currently reported reserved devices:\n\n"+
+                (removed.Length==0?"(none)":string.Join("\n",removed.Select(r=>r.Description)))+
                 "\n\nUnmount filesystems and disconnect clients before removing mappings. Force removal can interrupt I/O and cause data loss. Continue?",
                 "Disconnect selected targets?",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             MappingStore.WriteSelection(selected);dirty=false;LoadRows();

@@ -16,7 +16,7 @@ The installer creates the automatic LocalSystem service **IscsiTargets** (displa
 
 ### Upgrade or uninstall
 
-1. Unmount LTFS volumes and stop all applications using exported devices.
+1. Unmount LTFS volumes and stop all applications using exported devices. Close the mapping manager and exit the tray before uninstalling.
 2. Disconnect the relevant iSCSI sessions and remove obsolete persistent/favorite target connections.
 3. Uninstall **iSCSI Targets Service** through Windows Settings → Apps → Installed apps. The current installer requires removal of the previous service before installing a newer build.
 4. Install the new artifact, then rediscover and reconnect the targets.

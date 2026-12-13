@@ -6,7 +6,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace IscsiTargets;
 
-internal record Device(string Path, string Kind, string Name, string Description, bool Eligible, string Reason);
+internal record Device(string Path, string Kind, string Name, string Description, bool Eligible, string Reason, string? Address=null);
 internal record ScsiResult(byte Status, byte[] Data, byte[] Sense, int Transferred)
 {
     public static ScsiResult Error(byte key, byte asc) =>
@@ -188,16 +188,17 @@ internal static unsafe class Storage
         SupportsTransport(kind,bus,adapterBus) && (kind!="Disk" || offline);
     public static List<Device> Scan(Action<string>? diagnostic=null, IEnumerable<Device>? reserved=null)
     {
-        var claimedPaths=(reserved??[]).Select(d=>d.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Device[] claims=(reserved??[]).ToArray();
+        var claimedPaths=claims.Select(d=>d.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         List<Device> result=[];
-        HashSet<string> addresses=new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> addresses=new(claims.Where(d=>d.Address!=null).Select(d=>d.Address!),StringComparer.OrdinalIgnoreCase);
         foreach(var (suffix,kind,prefix) in new[]{("07","Disk","PhysicalDrive"),("0b","Tape","Tape"),("10","Changer","Changer")})
         {
             List<string> interfaces=Paths(Guid.Parse("53f563"+suffix+"-b6bf-11d0-94f2-00a0c91efb8b"),diagnostic);
             List<string> aliases=Aliases(prefix);
             diagnostic?.Invoke($"{kind}: {interfaces.Count} device interfaces, {aliases.Count} DOS device aliases");
-            int acceptedInterfaces=0;
-            bool interfaceAddressUnknown=false;
+            int acceptedInterfaces=claims.Count(d=>d.Kind==kind);
+            bool interfaceAddressUnknown=claims.Any(d=>d.Kind==kind&&d.Address==null);
             foreach(var (path,alias) in interfaces.Select(p=>(p,false)).Concat(aliases.Select(p=>(p,true))))
             {
                 if(claimedPaths.Contains(path))continue;
@@ -252,7 +253,7 @@ internal static unsafe class Storage
                 string name=TargetName(kind,vendor,model,serial,vpd,path);
                 diagnostic?.Invoke($"    IQN: {name}");
                 result.Add(new(path,kind,name,description,IsEligible(kind,bus,adapterBus,offline),
-                    offline?"Available":"Disk must be offline (or attribute query failed)"));
+                    offline?"Available":"Disk must be offline (or attribute query failed)",address));
             }
         }
         diagnostic?.Invoke($"Discovery summary: {result.Count} confirmed SCSI/SAS devices, {result.Count(d=>d.Eligible)} eligible targets.");

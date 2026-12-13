@@ -192,8 +192,17 @@ internal sealed class WindowsService:ServiceBase
     protected override void OnStop()
     {
         stop?.Cancel();
-        try{worker?.Wait(TimeSpan.FromSeconds(10));}
+        try
+        {
+            while(worker!=null&&!worker.IsCompleted)
+            {
+                RequestAdditionalTime(15000);
+                worker.Wait(TimeSpan.FromSeconds(10));
+            }
+            worker?.GetAwaiter().GetResult();
+        }
         catch(AggregateException ex)when(ex.InnerExceptions.All(e=>e is OperationCanceledException)){}
+        catch(OperationCanceledException){}
         Program.Log("Service stopped");
     }
 }

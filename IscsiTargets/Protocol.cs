@@ -64,7 +64,7 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
                 sessions.Add(Task.Run(async()=>
                 {
                     using(client)
-                    try { await Session(client,ct); }
+                    try { await Session(client,lifetime.Token); }
                     catch(Exception ex) { Program.Log("Session: "+ex.Message); }
                     finally {slots.Release();}
                 }));
@@ -456,8 +456,7 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
         finally
         {
             sessionStop.Cancel();
-            await mappingMonitor;
-            ReleaseDevice();
+            try{await mappingMonitor;}finally{ReleaseDevice();}
         }
     }
     internal static void SetResidual(Pdu response,int expected,int actual)

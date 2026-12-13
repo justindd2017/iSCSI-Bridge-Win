@@ -12,7 +12,7 @@ OutputDir=..\dist
 OutputBaseFilename=IscsiTargets-Setup-x64
 Compression=lzma2
 SolidCompression=yes
-CloseApplications=no
+CloseApplications=yes
 [Files]
 Source: "..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Dirs]
