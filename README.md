@@ -1,5 +1,7 @@
 # iSCSI-Bridge-Win
 
+<img src="Assets/iSCSI-Bridge-Win.png" alt="iSCSI-Bridge-Win icon: tape cartridge, bridge and network" width="128" height="128" />
+
 A Windows 11 x64 service that exports physical SCSI/SAS devices over iSCSI, including LTO tape drives and medium changers. Uses native Windows SCSI pass-through rather than emulating a disk image.
 
 **Experimental — version 0.1c-dev.** Intended for trusted storage networks and testing. Do not use for irreplaceable data without validating the complete workflow.
@@ -163,7 +165,7 @@ The service discovers devices automatically using SetupAPI and DOS device aliase
 
 ## Tray application and persistent device mappings
 
-The installer adds the iSCSI-Bridge-Win tray at Windows sign-in and Start menu shortcuts. Double-click the tray icon or choose **Manage device mappings**. Both settings windows open without elevation. Review and edit locally, then Apply requests administrator approval for the specific change. Canceling UAC leaves unsaved edits intact. Network settings are displayed from a read-only registry projection; the private configuration and logs remain administrator/SYSTEM-only.
+The installer adds the iSCSI-Bridge-Win tray at Windows sign-in and Start menu shortcuts. The same custom icon is embedded in the service and tray executables, notification-area icon, settings windows, installer and installed-app entry. The local build checks that the embedded tray icon decodes correctly before packaging. Double-click the tray icon or choose **Manage device mappings**. Both settings windows open without elevation. Review and edit locally, then Apply requests administrator approval for the specific change. Canceling UAC leaves unsaved edits intact. Network settings are displayed from a read-only registry projection; the private configuration and logs remain administrator/SYSTEM-only.
 
 - Check devices to advertise them as iSCSI targets. Checked but disconnected devices remain unreserved.
 - Uncheck devices to remove their export. If connected, unmount and disconnect first. The manager warns before forcibly removing a connected mapping; the service closes its session and releases the native handle when outstanding physical I/O returns. This can interrupt an active filesystem and should not be used as a normal eject procedure.

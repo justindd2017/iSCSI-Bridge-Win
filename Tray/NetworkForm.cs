@@ -20,6 +20,7 @@ internal sealed class NetworkForm:Form
     NetworkView? loadedView;
     public NetworkForm()
     {
+        Icon=Branding.WindowIcon;
         Text="iSCSI-Bridge-Win — Network and firewall";
         MinimumSize=new Size(740,590);Size=new Size(880,720);StartPosition=FormStartPosition.CenterScreen;
         var panel=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(12),ColumnCount=2,RowCount=9};

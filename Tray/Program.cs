@@ -9,6 +9,7 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if(args.FirstOrDefault()=="--self-test-icon")return Branding.SelfTest();
         ApplicationConfiguration.Initialize();
         if(args.FirstOrDefault()=="--security-edit")
         {
@@ -67,7 +68,7 @@ internal sealed class TrayContext:ApplicationContext
         });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit tray (service keeps running)",null,(_,_)=>ExitThread());
-        icon=new NotifyIcon{Icon=SystemIcons.Application,Text="iSCSI-Bridge-Win",Visible=true,ContextMenuStrip=menu};
+        icon=new NotifyIcon{Icon=Branding.TrayIcon,Text="iSCSI-Bridge-Win",Visible=true,ContextMenuStrip=menu};
         icon.DoubleClick+=(_,_)=>Program.LaunchManager();
         timer.Tick+=(_,_)=>RefreshStatus();timer.Start();RefreshStatus();
     }
@@ -95,6 +96,7 @@ internal sealed class MappingForm:Form
     string[]? loadedSelection;
     public MappingForm()
     {
+        Icon=Branding.WindowIcon;
         Text="iSCSI-Bridge-Win — physical device mappings";
         MinimumSize=new Size(760,420);Size=new Size(1050,550);StartPosition=FormStartPosition.CenterScreen;
         list.Columns.Add("Export",70);list.Columns.Add("Device",260);list.Columns.Add("Type",85);list.Columns.Add("Status",225);list.Columns.Add("Target IQN",350);

@@ -12,6 +12,7 @@
     <RootNamespace>IscsiBridgeWin</RootNamespace>
     <Product>iSCSI-Bridge-Win</Product>
     <AssemblyTitle>iSCSI-Bridge-Win Service</AssemblyTitle>
+    <ApplicationIcon>../Assets/iSCSI-Bridge-Win.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />

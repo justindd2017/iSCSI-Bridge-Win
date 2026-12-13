@@ -17,6 +17,7 @@ internal sealed class SecurityForm:Form
     bool busy;
     public SecurityForm()
     {
+        Icon=Branding.WindowIcon;
         Text="iSCSI-Bridge-Win — CHAP and IPsec (administrator)";
         Size=new Size(760,590);MinimumSize=new Size(650,520);StartPosition=FormStartPosition.CenterScreen;
         chap.Items.AddRange(new object[]{"None","OneWay","Mutual"});

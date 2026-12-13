@@ -10,8 +10,10 @@
     <RootNamespace>IscsiBridgeWin.Tray</RootNamespace>
     <Product>iSCSI-Bridge-Win</Product>
     <AssemblyTitle>iSCSI-Bridge-Win Tray</AssemblyTitle>
+    <ApplicationIcon>../Assets/iSCSI-Bridge-Win.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../Assets/iSCSI-Bridge-Win.ico" Link="Assets/iSCSI-Bridge-Win.ico" LogicalName="IscsiBridgeWin.Tray.Brand.ico" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <Compile Include="../Service/MappingStore.cs" Link="MappingStore.cs" />
     <Compile Include="../Service/Config.cs" Link="Config.cs" />

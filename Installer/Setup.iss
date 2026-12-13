@@ -10,6 +10,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 OutputDir=..\dist
 OutputBaseFilename=iSCSI-Bridge-Win-Setup-x64
+SetupIconFile=..\Assets\iSCSI-Bridge-Win.ico
+UninstallDisplayIcon={app}\iSCSI-Bridge-Win.exe
 Compression=lzma2
 SolidCompression=yes
 CloseApplications=yes
@@ -26,7 +28,7 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Name: "{group}\iSCSI-Bridge-Win tray"; Filename: "{app}\Tray\iSCSI-Bridge-Win-Tray.exe"
 Name: "{group}\Manage device mappings"; Filename: "{app}\Tray\iSCSI-Bridge-Win-Tray.exe"; Parameters: "--manage"
 Name: "{group}\Network and firewall settings"; Filename: "{app}\Tray\iSCSI-Bridge-Win-Tray.exe"; Parameters: "--network"
-Name: "{group}\Configure and list targets"; Filename: "powershell.exe"; Parameters: "-NoExit -ExecutionPolicy Bypass -File ""{app}\Manage.ps1"""
+Name: "{group}\Configure and list targets"; Filename: "powershell.exe"; Parameters: "-NoExit -ExecutionPolicy Bypass -File ""{app}\Manage.ps1"""; IconFilename: "{app}\iSCSI-Bridge-Win.exe"
 [Run]
 Filename: "{app}\Tray\iSCSI-Bridge-Win-Tray.exe"; Description: "Start iSCSI-Bridge-Win tray"; Flags: postinstall nowait runasoriginaluser skipifsilent
 [Code]

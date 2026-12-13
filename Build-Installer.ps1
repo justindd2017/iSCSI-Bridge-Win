@@ -43,6 +43,10 @@ try {
     dotnet publish .\Tray\iSCSI-Bridge-Win-Tray.csproj -c $Configuration -r win-x64 --self-contained true -o publish\Tray
     if ($LASTEXITCODE) { throw 'Tray publish failed' }
     if (!(Test-Path .\publish\Tray\iSCSI-Bridge-Win-Tray.exe)) { throw 'Missing tray executable' }
+    # A WinExe does not reliably block the caller in interactive PowerShell.
+    # Explicitly wait for the embedded icon decoding test before packaging.
+    $iconTest = Start-Process -FilePath (Resolve-Path .\publish\Tray\iSCSI-Bridge-Win-Tray.exe).Path -ArgumentList '--self-test-icon' -Wait -PassThru
+    if ($iconTest.ExitCode -ne 0) { throw 'Tray embedded icon self-test failed' }
     Copy-Item .\Installer\Manage.ps1,.\Installer\Configure-LtfsInitiator.ps1,.\Installer\Configure-Ipsec.ps1 .\publish\
     & $InnoSetupPath .\Installer\Setup.iss
     if ($LASTEXITCODE) { throw 'Installer build failed' }
