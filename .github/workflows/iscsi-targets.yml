@@ -1,17 +1,11 @@
 name: iSCSI Targets Windows
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - '**'
-      - '.github/workflows/iscsi-targets.yml'
 permissions:
   contents: read
 jobs:
   build:
     runs-on: windows-latest
-    permissions:
-      contents: write
     defaults:
       run:
         working-directory: .
@@ -66,18 +60,3 @@ jobs:
           name: IscsiTargets-Setup-x64
           path: dist/*.exe
           if-no-files-found: error
-      - name: Publish Windows 0.1a baseline release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Import Windows 0.1.8 as 0.1a'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          gh release view 0.1a --repo "$env:GH_REPO" *> $null
-          if ($LASTEXITCODE -eq 0) {
-            $tag = gh api "repos/$env:GH_REPO/git/ref/tags/0.1a" --jq '.object.sha'
-            if ($LASTEXITCODE -or $tag -ne $env:GITHUB_SHA) { throw 'Existing 0.1a tag does not identify baseline' }
-            gh release upload 0.1a dist/IscsiTargets-Setup-x64.exe --repo "$env:GH_REPO" --clobber
-          } else {
-            gh release create 0.1a dist/IscsiTargets-Setup-x64.exe --repo "$env:GH_REPO" --target "$env:GITHUB_SHA" --title "0.1a - Windows exclusive device access" --notes "Windows 0.1.8 baseline, before dead-peer detection and QNAP changes. Experimental; see README for installation and limitations."
-          }
-          if ($LASTEXITCODE) { throw 'Release publication failed' }

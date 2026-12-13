@@ -6,11 +6,9 @@ A Windows 11 x64 service that exports physical SCSI/SAS devices over iSCSI, incl
 
 ## Download and install
 
-1. Open [iSCSI Targets Windows builds](https://github.com/justindd2017/iSCSI-Bridge-Win/actions/workflows/iscsi-targets.yml).
-2. Select the most recent successful build for the main branch. Sign in to GitHub with repository access if required.
-3. Under **Artifacts**, download **IscsiTargets-Setup-x64**, extract the ZIP and run **IscsiTargets-Setup-x64.exe** as administrator.
+Download an installer from the [Releases page](https://github.com/justindd2017/iSCSI-Bridge-Win/releases), or build the latest main branch locally using the [local Windows workflow](LOCAL-BUILD.md). Run IscsiTargets-Setup-x64.exe as administrator. GitHub Actions is manual-only on main while CI credits are exhausted.
 
-The installer is self-contained; Visual Studio, .NET SDK and Inno Setup are not required on the target computer. The stable 0.1a baseline is available on the [Releases page](https://github.com/justindd2017/iSCSI-Bridge-Win/releases/tag/0.1a); current development builds are Actions artifacts.
+The installer is self-contained; Visual Studio, .NET SDK and Inno Setup are not required on the target computer. The 0.1a baseline remains available on its [release page](https://github.com/justindd2017/iSCSI-Bridge-Win/releases/tag/0.1a). Local development builds are generated in dist; the local release script publishes new tagged releases.
 
 The installer creates the automatic LocalSystem service **IscsiTargets** (display name **iSCSI Targets Service**), starts it, and adds the Start menu shortcut **iSCSI Targets Service → Configure and list targets**. Default installation directory: C:\Program Files\IscsiTargets.
 
