@@ -378,7 +378,8 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
                         if(q.Keys().TryGetValue("SendTargets",out string? filter))
                         {
                             var local=(IPEndPoint)client.Client.LocalEndPoint!;
-                            string addr=local.AddressFamily==AddressFamily.InterNetworkV6?"["+local.Address+"]":local.Address.ToString();
+                            // IPv6 scope IDs are local to each machine; never advertise the server's zone index.
+                            string addr=local.AddressFamily==AddressFamily.InterNetworkV6?"["+new IPAddress(local.Address.GetAddressBytes())+"]":local.Address.ToString();
                             foreach(var d in Available().Where(d=>filter=="All"||filter==d.Name))
                             {
                                 entries.Add("TargetName="+d.Name);
@@ -489,6 +490,50 @@ internal sealed class TargetServer(Config config, Func<List<Device>>? testDevice
         else if(actual>expected){response.H[1]|=4;response.Set(44,(uint)(actual-expected));}
     }
     // Socket-level regression using a simulated target; no physical disk is opened.
+    internal static async Task TestNetworkListeners()
+    {
+        using var ct=new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var endpoints=Socket.OSSupportsIPv6?new[]{IPAddress.Loopback,IPAddress.IPv6Loopback}:new[]{IPAddress.Loopback};
+        const string iqn="iqn.2026-12.local.iscsitargets:network-test";
+        foreach(bool wildcard in new[]{false,true})
+        {
+            var reservation=new TcpListener(IPAddress.Loopback,0);
+            reservation.Start();
+            int port=((IPEndPoint)reservation.LocalEndpoint).Port;
+            reservation.Stop();
+            var cfg=new Config{BindAddresses=endpoints.Select(a=>a.ToString()).ToArray(),BindAllInterfaces=wildcard,Port=port};
+            NetworkPolicy.Validate(cfg);
+            // No registry, hardware, or firewall changes; remote clients are denied by the application.
+            var server=new TargetServer(cfg,()=>[new Device("test","Tape",iqn,"Synthetic network target",true,"Available")]);
+            using var stop=CancellationTokenSource.CreateLinkedTokenSource(ct.Token);
+            var run=server.Run(stop.Token);
+            try
+            {
+                if(run.IsCompleted)await run;
+                foreach(var address in endpoints)
+                {
+                    using var client=new TcpClient(address.AddressFamily);
+                    await client.ConnectAsync(address,port,ct.Token);
+                    var stream=client.GetStream();
+                    var login=new Pdu();login.H[0]=0x43;login.H[1]=0x87;login.H[8]=0x80;login.H[13]=1;
+                    login.Set(16,123);login.Set(24,100);
+                    login.Text(["InitiatorName=iqn.2026-12.local:network-test","SessionType=Discovery","AuthMethod=None","HeaderDigest=None","DataDigest=None"]);
+                    await login.Send(stream,ct.Token);
+                    var response=await Pdu.Read(stream,ct.Token);
+                    if(response.Op!=0x23||response.H[36]!=0)throw new Exception("Network listener login: "+address);
+                    var query=new Pdu();query.H[0]=0x44;query.H[1]=0x80;query.Set(16,124);query.Set(20,uint.MaxValue);
+                    query.Set(24,100);query.Set(28,response.Get(24)+1);query.Text(["SendTargets=All"]);
+                    await query.Send(stream,ct.Token);
+                    var result=await Pdu.Read(stream,ct.Token);
+                    string portal=address.AddressFamily==AddressFamily.InterNetworkV6?$"[{address}]:{port},1":$"{address}:{port},1";
+                    if(result.Op!=0x24||result.Keys().GetValueOrDefault("TargetName")!=iqn||result.Keys().GetValueOrDefault("TargetAddress")!=portal)
+                        throw new Exception("Network listener discovery portal: "+address);
+                }
+            }
+            finally{stop.Cancel();await run.WaitAsync(ct.Token);}
+        }
+    }
+
     internal static async Task TestDiscovery()
     {
         using var ct=new CancellationTokenSource(TimeSpan.FromSeconds(15));

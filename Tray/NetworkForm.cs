@@ -84,7 +84,7 @@ internal sealed class NetworkForm:Form
         {
             var selected=Selected().Select(c=>c.Address.ToString()).ToArray();
             bool remote=allInterfaces.Checked||Selected().Any(c=>!IPAddress.IsLoopback(c.Address));
-            var addresses=remote&&!anyClient.Checked?clients.Text.Split(new[]{' ', ',', ';','\r','\n','\t'},StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries):[];
+            string[] addresses=remote&&!anyClient.Checked?clients.Text.Split(new[]{' ', ',', ';','\r','\n','\t'},StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries):[];
             var proposed=new Config{BindAddresses=selected,BindAllInterfaces=allInterfaces.Checked,Port=(int)port.Value,AllowedClients=addresses,AllowAnyClient=remote&&anyClient.Checked,AllowPublicNetwork=remote&&publicNetwork.Checked};
             NetworkPolicy.Validate(proposed);
             bool wide=proposed.AllowAnyClient||proposed.AllowedClients.Any(a=>NetworkPolicy.ParseClient(a).Prefix==0);

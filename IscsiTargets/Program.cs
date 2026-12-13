@@ -132,6 +132,7 @@ internal static class Program
                     TargetServer.TestIdleTimeout().GetAwaiter().GetResult();
                     Console.WriteLine("Idle heartbeat and timeout release tests passed for tape, disk and changer");
                     NetworkPolicy.Test();
+                    TargetServer.TestNetworkListeners().GetAwaiter().GetResult();
                     Console.WriteLine("Network binding and exact client/firewall scope tests passed");
                     MappingStore.Test();
                     TargetServer.TestMappingRevocation().GetAwaiter().GetResult();

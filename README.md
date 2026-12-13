@@ -67,7 +67,7 @@ The original physical device remains visible locally. **Do not mount or operate 
 
 Open **Network and firewall settings** in the tray (administrator approval required). Check one or more local interface/IP entries, or check **All interfaces** to listen on IPv4 and IPv6 wildcards, including addresses added after startup. Multiple addresses on the same adapter can be selected individually. Selected non-wildcard addresses must remain assigned; at startup the service waits up to 45 seconds for them. Use stable IPs/DHCP reservations or the explicit all-interface mode. Corresponding loopback listeners remain available.
 
-Enter exact IPv4/IPv6 initiator addresses, CIDR prefixes (192.168.10.0/24, fd00:1234::/64), or IPv4 address/dotted netmask (192.168.10.0/255.255.255.0). Mixed families are supported; /0 allows all addresses of its family. **Allow any initiator IP** explicitly removes the source-IP restriction for both families. An empty allowlist without Any IP denies remote initiators. IPv6 link-local local bindings require the Windows scope ID; enter remote IPv6 addresses without zone IDs. Link-local initiator policies apply across the selected listening interfaces. Use the remote client's interface scope ID in a link-local discovery portal.
+Enter exact IPv4/IPv6 initiator addresses, CIDR prefixes (192.168.10.0/24, fd00:1234::/64), or IPv4 address/dotted netmask (192.168.10.0/255.255.255.0). Mixed families are supported; /0 allows all addresses of its family. **Allow any initiator IP** explicitly removes the source-IP restriction for both families. An empty allowlist without Any IP denies remote initiators. IPv6 link-local local bindings require the Windows scope ID; enter remote IPv6 addresses without zone IDs. Link-local initiator policies apply across the selected listening interfaces. Use the remote client's interface scope ID in a link-local discovery portal. The service omits its machine-local scope ID from advertised target addresses; link-local initiator support may require manually specifying the scoped portal. Routable IPv6 addresses are preferred.
 
 The application maintains a Windows Firewall inbound TCP allow rule scoped to the service executable, configured port, selected local addresses (or all for wildcard mode) and authorized remote addresses/networks (or any when explicitly chosen). Domain and Private profiles are enabled by default; Public is opt-in. Other firewall rules and Group Policy may still block access. Local-only/empty remote settings remove the managed allow rule. Do not expose this unauthenticated service on untrusted networks.
 
@@ -75,7 +75,7 @@ Settings persist in config.json; the original BindAddress remains a migration fa
 
 Elevated command-line examples (replace example addresses with actual values):
 
-    IscsiTargets.exe --configure-network 192.168.10.50,fd00:1234::50 3260 private 192.168.10.0/24 fd00:1234::/64
+    IscsiTargets.exe --configure-network "192.168.10.50,fd00:1234::50" 3260 private 192.168.10.0/24 fd00:1234::/64
     IscsiTargets.exe --configure-network "*" 3260 private 192.168.10.0/255.255.255.0 fd00:1234::/64
     IscsiTargets.exe --configure-network "*" 3260 private "*"
 
