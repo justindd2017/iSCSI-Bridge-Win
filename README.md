@@ -1,197 +1,122 @@
-# iSCSI Targets Service
+# iSCSI-Bridge-QNAP
 
-A Windows 11 x64 service that exports physical SCSI/SAS devices over iSCSI, including LTO tape drives and medium changers. Uses native Windows SCSI pass-through rather than emulating a disk image.
+Experimental native QPKG for QTS 5.x x86-64. This branch includes the Linux SG_IO tape backend, live device mappings, IPv4/IPv6 network configuration, CHAP and a native HTTPS administration screen. NAS storage-pool disks and the built-in QNAP iSCSI service are not modified.
 
-**Experimental — version 0.1a-dev (unreleased; dead-peer detection).** Intended for trusted storage networks and testing. Do not use for irreplaceable data without validating the complete workflow.
+For the current Windows version, use [main](https://github.com/justindd2017/iSCSI-Bridge-Win/tree/main). The Windows source retained on this branch is historical; do not build it for current Windows releases.
 
-## Platforms
+## Local builds (no GitHub Actions credits required)
 
-- Windows: instructions below; `main` retains the Windows-only source.
-- QNAP native QTS x86-64: this branch adds [QPKG build and installation instructions](QNAP/README.md), with the shared iSCSI protocol and separate Linux SG_IO backend.
+Build on your own computer; neither build requires physical SCSI hardware. Both branches use SHA-256 Git objects. Use a recent Git version supporting SHA-256; keep separate working directories for Windows and QNAP to avoid mixing platform-specific output. All commands below start from the corresponding repository root unless otherwise noted.
 
-## Download and install
+| Platform | Branch | Build host | Output |
+| --- | --- | --- | --- |
+| Windows x64 | main | Windows PowerShell, .NET SDK, Inno Setup 6 | dist/iSCSI-Bridge-Win-Setup-x64.exe |
+| QNAP QTS x86-64 | QNAP_Native | Linux or WSL2, Docker, QDK 2.5.3 | QNAP/dist/*.qpkg |
 
-1. Open [iSCSI Targets Windows builds](https://github.com/justindd2017/iSCSI-Bridge-Win/actions/workflows/iscsi-targets.yml).
-2. Select the most recent successful build for the main branch. Sign in to GitHub with repository access if required.
-3. Under **Artifacts**, download **IscsiTargets-Setup-x64**, extract the ZIP and run **IscsiTargets-Setup-x64.exe** as administrator.
+### Windows: build locally
 
-The installer is self-contained; Visual Studio, .NET SDK and Inno Setup are not required on the target computer. The stable 0.1a baseline is available on the [Releases page](https://github.com/justindd2017/iSCSI-Bridge-Win/releases/tag/0.1a); current development builds are Actions artifacts.
-
-The installer creates the automatic LocalSystem service **IscsiTargets** (display name **iSCSI Targets Service**), starts it, and adds the Start menu shortcut **iSCSI Targets Service → Configure and list targets**. Default installation directory: C:\Program Files\IscsiTargets.
-
-### Upgrade or uninstall
-
-1. Unmount LTFS volumes and stop all applications using exported devices.
-2. Disconnect the relevant iSCSI sessions and remove obsolete persistent/favorite target connections.
-3. Uninstall **iSCSI Targets Service** through Windows Settings → Apps → Installed apps. The current installer requires removal of the previous service before installing a newer build.
-4. Install the new artifact, then rediscover and reconnect the targets.
-
-Configuration and logs under C:\ProgramData\IscsiTargets are retained during normal uninstall. The installer does not revert Windows initiator registry settings.
-
-**Upgrading from 0.1.6 or earlier:** IQNs now include readable device identity, so old hash-only target connections must be rediscovered. SATA disks are no longer exported.
-
-## Supported devices
-
-| Device | Eligibility |
-| --- | --- |
-| SCSI/SAS tape drives | Supported transport |
-| SCSI/SAS medium changers | Supported transport |
-| SCSI/SAS disks | Only while offline on the target host |
-| SATA/ATA disks, including behind SAS/RAID | Excluded when reported as SATA/ATA |
-| USB, NVMe, iSCSI and RAID-only devices | Excluded |
-
-Devices whose bus type is unavailable or unknown may qualify through a confirmed SCSI/SAS adapter descriptor. Eligibility depends on what the Windows storage stack reports. Hardware and driver compatibility must still be tested.
-
-The service requires a read/write native Windows device handle with no sharing before acknowledging a successful normal iSCSI login. If the device is already in use or the driver refuses an exclusive open, login fails; there is no shared-open fallback. Discovery does not reserve hardware. The handle is retained throughout the session and released on logout or connection failure after any in-flight physical command returns. This policy applies equally to disks, tape drives and changers.
-
-The service discovers devices automatically using SetupAPI and DOS device aliases, deduplicates by SCSI address when available, and publishes eligible targets. It does not offline disks automatically. Never bring an exported disk online on the target host while connected.
-
-## Connect to a target
-
-### Same computer (loopback)
-
-1. Open the Start menu management shortcut and select **1. List physical targets**.
-2. Open Windows **iSCSI Initiator** (iscsicpl.exe). Start the Microsoft iSCSI Initiator service if prompted.
-3. On the Discovery tab, add the portal 127.0.0.1, TCP port 3260.
-4. On the Targets tab, refresh, select the desired IQN and connect.
-5. Verify the device appears in Device Manager.
-
-The original physical device remains visible locally. **Do not mount or operate the physical tape and its iSCSI instance concurrently.** They are the same mechanism. For disks, keep the target-side physical disk offline.
-
-### Separate initiator computer
-
-Use the management shortcut, option **2**, to set the target computer's dedicated storage-network IP and the allowed initiator IP addresses. This restarts the service, so disconnect clients first. Create a Windows Firewall inbound TCP rule for port 3260 (or the configured port), scoped to the authorized initiator addresses. On the client, add the target host's IP as the discovery portal.
-
-The default bind address is loopback only. There is no CHAP or encryption; IP allowlisting is not authentication. Do not expose the service to the Internet or an untrusted network.
-
-### Target names and device identity
-
-Example IQN:
-
-    iqn.2026-12.local.iscsitargets:tape.quantum.ultrium-5.example0001.0123456789abcdef01234567
-
-The name includes device class, vendor, model, serial number (or cached VPD page 83 logical-unit identifier when serial is unavailable), and a 24-character path hash to distinguish duplicates. Missing identity fields are tolerated. Hardware reenumeration or changes in available metadata may change the IQN.
-
-SCSI INQUIRY and VPD responses are passed through unchanged. This preserves vendor-specific driver matching but means local and loopback tape instances can have identical descriptions and serials in LTFS. For reliable differentiation, use a separate initiator computer or software that can select a specific Windows tape device path. Do not disable the native device in Device Manager; the bridge needs it.
-
-## LTFS on Windows
-
-The Windows iSCSI initiator may require larger transfer limits for LTO/LTFS. A Quantum ULTRIUM 5 passed xTalk LTFS_HBA_Ready on both native SAS and loopback iSCSI after the following settings were applied and Windows rebooted.
-
-| Initiator registry parameter | Value (decimal) | Size |
-| --- | ---: | --- |
-| MaxTransferLength | 1048576 | 1 MiB |
-| MaxBurstLength | 1048576 | 1 MiB |
-| FirstBurstLength | 1048576 | 1 MiB |
-| MaxRecvDataSegmentLength | 4194304 | 4 MiB |
-
-Run the installed utility on the **initiator**, in elevated PowerShell. Report existing settings first:
+Install missing prerequisites in PowerShell (a compatible .NET 9 SDK already installed is sufficient; the service targets .NET 8):
 
 ~~~powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramFiles\IscsiTargets\Configure-LtfsInitiator.ps1"
+winget install --id Git.Git -e
+winget install --id Microsoft.DotNet.SDK.8 -e
+winget install --id JRSoftware.InnoSetup -e -s winget
+# Required only to publish a release:
+winget install --id GitHub.cli -e
 ~~~
 
-For a separate initiator, copy the script to that computer and substitute its local path; the target service does not need to be installed there.
-
-Disconnect **all** iSCSI sessions before applying the settings:
+Open a new PowerShell window. For a **new checkout only**, run from its parent directory:
 
 ~~~powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramFiles\IscsiTargets\Configure-LtfsInitiator.ps1" -Apply
+mkdir iSCSI-Bridge-Win
+cd iSCSI-Bridge-Win
+git init --object-format=sha256 -b main
+git remote add origin https://github.com/justindd2017/iSCSI-Bridge-Win.git
+git fetch origin
+git checkout -B main origin/main
+git branch --set-upstream-to=origin/main main
 ~~~
 
-The utility backs up affected Parameters registry keys and records originally absent values under an IscsiInitiatorBackup-* directory in the current user's profile. Settings are system-wide, not per target. Reboot Windows, rediscover/connect, and repeat xTalk LTFS_HBA_Ready. The installer never applies these changes automatically.
-
-To undo, disconnect sessions, restore the saved registry values, remove values recorded as originally absent, and reboot. For additional guidance see [Quantum iSCSI installation documentation](https://qsupport.quantum.com/kb/flare/content/Scalar_i6/docCenter/iSCSI_Install.htm).
-
-## Management and troubleshooting
-
-Open the Start menu management shortcut for listing devices, configuring network access, starting/stopping the service, viewing configuration and logs, or toggling SCSI tracing.
-
-Alternatively, use elevated PowerShell:
+For an existing checkout, do not initialize again. Use the main branch, with a clean working tree:
 
 ~~~powershell
-$exe = "$env:ProgramFiles\IscsiTargets\IscsiTargets.exe"
-& $exe --list
-& $exe --diagnose
-Get-Service IscsiTargets
+git switch main
+git rev-parse --show-object-format
+dotnet --list-sdks
+git pull --ff-only
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Local-Build.ps1
 ~~~
 
-Discovery diagnostics include device and adapter buses, SCSI addresses, metadata query failures, duplicate suppression and offline status. The list describes physical eligibility; disabled targets in configuration are not published.
-
-Configuration: C:\ProgramData\IscsiTargets\config.json
-
-~~~json
-{
-  "BindAddress": "127.0.0.1",
-  "Port": 3260,
-  "AllowedClients": [],
-  "IdleProbeSeconds": 30,
-  "ProbeTimeoutSeconds": 15,
-  "IoTimeoutSeconds": 30,
-  "TraceScsi": false,
-  "DisabledTargets": []
-}
-~~~
-
-### Connection timeout and reservation release
-
-All exported devices use the same timeout policy. Normal sessions receive an iSCSI NOP-In heartbeat after IdleProbeSeconds of inactivity (default 30 seconds). A responding initiator remains connected indefinitely; if no complete incoming PDU arrives within ProbeTimeoutSeconds (default 15 seconds), the session is closed and exclusive ownership is released. TCP keepalive also detects failed network paths (idle interval configured above, 5-second interval, 3 retries). Login, discovery, individual Data-Out reads and network writes use IoTimeoutSeconds (default 30 seconds). A network write that stalls while sending a heartbeat may extend the nominal 45-second idle detection time. Clean logout and detected TCP closure release ownership without waiting for the heartbeat.
-
-An active synchronous physical SCSI command is not interrupted by the idle timer. The existing physical command timeout is 180 seconds, subject to driver behavior; a dead connection cannot release the handle until the command returns. No device reset or automatic media operation is performed on timeout. These values are configurable in config.json and take effect after restarting the service. Older configurations use defaults for missing fields.
-
-Add IQNs to DisabledTargets to suppress individual exports. Legacy hash-only disabled IQNs remain recognized. Restart the service after changing configuration, with clients disconnected.
-
-For a failed command or LTFS operation, disconnect clients, enable tracing and restart the service:
+The object format should be sha256. For subsequent builds, Local-Build.ps1 -Pull combines the fast-forward pull and build. Omit -Pull to test uncommitted source edits. The build cleans the generated publish and dist directories, compiles the service and tray, runs the self-tests and creates the installer with its SHA-256 checksum. It does not install the service. To specify a nonstandard Inno Setup location:
 
 ~~~powershell
-& $exe --trace on
-Restart-Service IscsiTargets
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Local-Build.ps1 -InnoSetupPath "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 ~~~
 
-Reconnect, reproduce the issue, then inspect:
+Installer: **dist\iSCSI-Bridge-Win-Setup-x64.exe**. Run it elevated only when ready to install; disconnect initiators before upgrading. Visual Studio users can open iSCSI-Bridge-Win.sln on main. The repository's global.json allows a compatible newer SDK, and Directory.Build.props disables the SDK's incompatible SHA-256 Git metadata queries.
+
+### Windows: publish a release locally
+
+Only needed when publishing to GitHub, not for ordinary local builds. Authenticate using an account with write access, and configure Git commit identity if needed:
 
 ~~~powershell
-Get-Content "$env:ProgramData\IscsiTargets\service.log" -Tail 200
+gh auth login --hostname github.com --git-protocol https
+gh auth setup-git
+git config user.name "Your Name"
+git config user.email "Your GitHub commit email"
 ~~~
 
-The log contains login stages and negotiation, device-open failures, CDBs, transfer lengths, SCSI status/sense, pass-through Win32 errors and elapsed times. Tape payloads are not logged. Errors are logged even with command tracing disabled. Logs rotate at approximately 4 MiB into service.log.old.
-
-After diagnosis, disconnect clients and run:
+From a clean main checkout, or with reviewed intended changes staged and no unstaged/untracked changes:
 
 ~~~powershell
-& $exe --trace off
-Restart-Service IscsiTargets
+git pull --ff-only
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Local-Release.ps1 -Version 0.1c
 ~~~
 
-### Known issues and validation
+Use an unused version number; 0.1c is an example. If publishing staged changes, omit the pull command (the release script fetches and checks the remote) and supply -CommitMessage. Optional -Prerelease and -Notes parameters are supported. The script rebuilds with the selected version, runs tests, commits/pushes if necessary, creates a tag on the tested commit and uploads the installer, SHA256SUMS.txt and build-info.json. Existing tags/releases are not overwritten. See [detailed Windows build, release and recovery instructions](https://github.com/justindd2017/iSCSI-Bridge-Win/blob/main/LOCAL-BUILD.md).
 
-- xTalk LTFS_HBA_Ready passed on native SAS and loopback iSCSI for Quantum ULTRIUM 5 after initiator tuning.
-- Earlier xTalk SCSI_Interconnect_LTO5 failed because WRITE BUFFER was rejected by an opcode denylist. That denylist has been removed; physical retest is still required.
-- HPE StoreOpen 3.5.0 successfully formatted, mounted, wrote several GB to and ejected an LTFS cartridge over loopback iSCSI. Read-back integrity, sustained performance, remote operation and recovery remain to be validated. Use expendable media for tests.
+### QNAP: build a QPKG locally
 
-## Protocol and safety limitations
+Run these commands in an x86-64 Linux environment (Ubuntu/Debian or WSL2, not directly on the NAS or in Windows PowerShell). Docker must be installed and running; with Docker Desktop, enable WSL integration for the chosen distribution. Verify docker info succeeds without sudo. Use Python 3.12 or later for the package verifier's tar extraction filter.
 
-SCSI commands are not filtered by opcode or purpose. REPORT LUNS is generated locally for the virtual single-LUN target. Other supported CDBs are forwarded to the Windows physical-device driver using IOCTL_SCSI_PASS_THROUGH_DIRECT. Authorized initiators can issue firmware, erase, format and security commands if supported by the device. Restrict access accordingly.
+Install dependencies and the pinned QNAP Development Kit (QDK 2.5.3) on Debian/Ubuntu:
 
-- Maximum command transfer: 16 MiB, further limited by the physical adapter.
-- Negotiated burst: up to 4 MiB; individual PDU data segments: up to 1 MiB. Initiators may negotiate smaller limits.
-- Up to 16-byte CDBs; no splitting of physical tape records.
-- One normal session per exported target; no multipath or concurrent access to the same mechanism.
-- No CHAP, TLS, bidirectional commands, AHS, digests, discovery continuation, task abort/reset or recovery beyond ERL0.
-- Disconnecting an initiator cannot cancel an in-flight synchronous physical SCSI command. Native exclusive handles are enforced by the Windows driver; they are not a SCSI persistent reservation and cannot guarantee exclusion of kernel or alternate adapter paths. Disks whose drivers reject exclusive opens are not connected.
-
-## Build from source
-
-Only developers building their own installer need Visual Studio 2022 or the .NET 8 SDK with Windows x64 build support, and Inno Setup 6.
-
-Open iSCSI_Targets_Service.sln or run from the project directory:
-
-~~~powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-Installer.ps1
+~~~bash
+sudo apt-get update
+sudo apt-get install -y git curl python3 binutils
+docker info
+python3 --version
+curl -fL https://github.com/qnap-dev/QDK/releases/download/v2.5.3/qdk_2.5.3_amd64.deb -o /tmp/qdk_2.5.3_amd64.deb
+echo '17b3841b7d4590a4ee025844ba583304b5e3c497d9fa8934d5175131d3908022  /tmp/qdk_2.5.3_amd64.deb' | sha256sum -c && sudo apt-get install -y /tmp/qdk_2.5.3_amd64.deb
+command -v qbuild
 ~~~
 
-The build compiles the solution, publishes a self-contained win-x64 executable, validates packaged PowerShell script syntax, runs hardware-independent self-tests and creates dist\IscsiTargets-Setup-x64.exe.
+For a **new checkout only**, preferably in the Linux filesystem rather than /mnt/c in WSL:
 
-The [GitHub Actions workflow](.github/workflows/iscsi-targets.yml) performs the Windows build and publishes the installer artifact. Tests cover transport eligibility, readable IQNs and VPD fallback, PDU framing, discovery/login/logout, exclusive-open contention and release, heartbeat timeout and responsive idle sessions for disks/tapes/changers, and large synthetic tape transfers with residual and sense reporting. They do not replace physical device testing.
+~~~bash
+mkdir -p ~/src/iSCSI-Bridge-QNAP
+cd ~/src/iSCSI-Bridge-QNAP
+git init --object-format=sha256 -b QNAP_Native
+git remote add origin https://github.com/justindd2017/iSCSI-Bridge-Win.git
+git fetch origin
+git checkout -B QNAP_Native origin/QNAP_Native
+git branch --set-upstream-to=origin/QNAP_Native QNAP_Native
+~~~
 
-Implementation references: [RFC 7143](https://www.rfc-editor.org/rfc/rfc7143) and [Windows SCSI pass-through](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddscsi/ni-ntddscsi-ioctl_scsi_pass_through_direct).
+In an existing QNAP checkout:
+
+~~~bash
+git switch QNAP_Native
+git pull --ff-only
+bash QNAP/Build-Qpkg.sh
+~~~
+
+The script uses a .NET 10 Alpine SDK Docker image to build a static musl x64 NativeAOT executable, runs hardware-independent tests, verifies the binary's static linkage, builds the QPKG using QDK and verifies/exercises the extracted package. No separate .NET SDK is required on the Linux host or QNAP. The first build requires Internet access to download the image and build dependencies.
+
+Output: **QNAP/dist/*.qpkg**. Identify the newly built package by version and timestamp; older outputs may remain. Install it manually through QTS App Center. For NAS setup, HTTPS administration, authentication, firewall/IPsec requirements and hardware limitations, see [QNAP instructions](https://github.com/justindd2017/iSCSI-Bridge-Win/blob/QNAP_Native/QNAP/README.md).
+
+Windows Local-Release.ps1 is not a QNAP release script. QNAP packaging is local; publishing a QNAP release separately requires a distinct tag and the tested QPKG. Hosted builds are manual-only on both branches. A successful build is not proof of actual QTS/Windows hardware, CHAP/IPsec, or upgrade interoperability.
+
+## QNAP installation and configuration
+
+See the [QNAP-specific documentation](QNAP/README.md) for installation, HTTPS management access, supported SAS hardware, security configuration, and troubleshooting. Disconnect initiators and unmount LTFS before upgrading. QNAP build and device interoperability require local verification.
