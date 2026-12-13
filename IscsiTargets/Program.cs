@@ -49,10 +49,20 @@ internal static class Program
                     if(args.Length<4||(args[3]!="private"&&args[3]!="all"))throw new ArgumentException("--configure-network <comma-separated local IPs|*> <port> <private|all> [client IPs/CIDRs/netmasks|*]");
                     NetworkSettings.Apply(args[1],int.Parse(args[2]),args[3]=="all",args.Skip(4));
                     return 0;
+                case "--configure-network-if":
+                    if(args.Length<5||(args[4]!="private"&&args[4]!="all"))throw new ArgumentException("--configure-network-if <revision> <bindings> <port> <private|all> [clients...]");
+                    NetworkSettings.Apply(args[2],int.Parse(args[3]),args[4]=="all",args.Skip(5),args[1]);
+                    return 0;
+                case "--apply-mappings":
+                    if(args.Length<2)throw new ArgumentException("--apply-mappings <revision> [target IQNs...]");
+                    MappingStore.ApplySelection(args[1],args.Skip(2));
+                    Console.WriteLine("Device mappings saved.");
+                    return 0;
                 case "--remove-firewall":
                     NetworkSettings.RemoveFirewall();return 0;
                 case "--init":
                     if(!File.Exists(Config.FilePath))Config.Save(new());
+                    else MappingStore.PublishNetwork(Config.Load(validateNetwork:false));
                     return 0;
                 case "--console":
                     using(var stop=new CancellationTokenSource())
@@ -156,7 +166,9 @@ internal sealed class WindowsService:ServiceBase
     public WindowsService(){ServiceName="IscsiTargets";CanStop=true;AutoLog=false;}
     protected override void OnStart(string[] args)
     {
-        var config=Config.Load();
+        var config=Config.Load(validateNetwork:false);
+        MappingStore.PublishNetwork(config);
+        NetworkPolicy.Validate(config);
         var deadline=DateTime.UtcNow.AddSeconds(45);
         while(true)
         {

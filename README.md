@@ -41,7 +41,7 @@ The service discovers devices automatically using SetupAPI and DOS device aliase
 
 ## Tray application and persistent device mappings
 
-The installer adds the iSCSI Bridge tray at Windows sign-in and Start menu shortcuts. Double-click the tray icon or choose **Manage device mappings**. The tray runs without elevation; the manager requests administrator approval to edit machine-wide settings.
+The installer adds the iSCSI Bridge tray at Windows sign-in and Start menu shortcuts. Double-click the tray icon or choose **Manage device mappings**. Both settings windows open without elevation. Review and edit locally, then Apply requests administrator approval for the specific change. Canceling UAC leaves unsaved edits intact. Network settings are displayed from a read-only registry projection; the private configuration and logs remain administrator/SYSTEM-only.
 
 - Check devices to advertise them as iSCSI targets. Checked but disconnected devices remain unreserved.
 - Uncheck devices to remove their export. If connected, unmount and disconnect first. The manager warns before forcibly removing a connected mapping; the service closes its session and releases the native handle when outstanding physical I/O returns. This can interrupt an active filesystem and should not be used as a normal eject procedure.
@@ -65,7 +65,7 @@ The original physical device remains visible locally. **Do not mount or operate 
 
 ### Separate initiator computer
 
-Open **Network and firewall settings** in the tray (administrator approval required). Check one or more local interface/IP entries, or check **All interfaces** to listen on IPv4 and IPv6 wildcards, including addresses added after startup. Multiple addresses on the same adapter can be selected individually. Selected non-wildcard addresses must remain assigned; at startup the service waits up to 45 seconds for them. Use stable IPs/DHCP reservations or the explicit all-interface mode. Corresponding loopback listeners remain available.
+Open **Network and firewall settings** in the tray (administrator approval only on Apply). Check one or more local interface/IP entries, or check **All interfaces** to listen on IPv4 and IPv6 wildcards, including addresses added after startup. Multiple addresses on the same adapter can be selected individually. Selected non-wildcard addresses must remain assigned; at startup the service waits up to 45 seconds for them. Use stable IPs/DHCP reservations or the explicit all-interface mode. Corresponding loopback listeners remain available.
 
 Enter exact IPv4/IPv6 initiator addresses, CIDR prefixes (192.168.10.0/24, fd00:1234::/64), or IPv4 address/dotted netmask (192.168.10.0/255.255.255.0). Mixed families are supported; /0 allows all addresses of its family. **Allow any initiator IP** explicitly removes the source-IP restriction for both families. An empty allowlist without Any IP denies remote initiators. IPv6 link-local local bindings require the Windows scope ID; enter remote IPv6 addresses without zone IDs. Link-local initiator policies apply across the selected listening interfaces. Use the remote client's interface scope ID in a link-local discovery portal. The service omits its machine-local scope ID from advertised target addresses; link-local initiator support may require manually specifying the scoped portal. Routable IPv6 addresses are preferred.
 

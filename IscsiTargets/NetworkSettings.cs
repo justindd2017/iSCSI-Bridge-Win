@@ -53,7 +53,7 @@ internal static class NetworkSettings
             // Local-only listening remains safe if the firewall service is unavailable.
         }
     }
-    internal static void Apply(string bind,int port,bool publicProfile,IEnumerable<string> clients)
+    internal static void Apply(string bind,int port,bool publicProfile,IEnumerable<string> clients,string? expectedRevision=null)
     {
         Admin();
         using var mutex=new Mutex(false,@"Global\IscsiTargetsNetworkSettings");
@@ -63,6 +63,8 @@ internal static class NetworkSettings
             try{locked=mutex.WaitOne(TimeSpan.FromSeconds(5));}catch(AbandonedMutexException){locked=true;}
             if(!locked)throw new IOException("Another network configuration is in progress.");
             var old=Config.Load(validateNetwork:false);
+            if(expectedRevision!=null&&NetworkView.From(old).Token()!=expectedRevision)
+                throw new IOException("Network settings changed. Refresh before applying.");
             var next=Config.Load(validateNetwork:false);
             next.BindAllInterfaces=bind=="*";
             next.BindAddresses=next.BindAllInterfaces?[]:bind.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).Select(a=>NetworkPolicy.Parse(a).ToString()).Distinct().ToArray();

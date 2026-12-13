@@ -34,5 +34,6 @@ internal sealed class Config
         string tmp=FilePath+".tmp";
         File.WriteAllText(tmp,JsonSerializer.Serialize(c,new JsonSerializerOptions{WriteIndented=true}));
         File.Move(tmp,FilePath,true);
+        MappingStore.PublishNetwork(c);
     }
 }

@@ -16,6 +16,7 @@ internal sealed class NetworkForm:Form
     readonly Button apply=new(){Text="Apply network settings",AutoSize=true};
     readonly Button reload=new(){Text="Refresh interfaces / settings",AutoSize=true};
     bool busy,loading;
+    NetworkView? loadedView;
     public NetworkForm()
     {
         Text="iSCSI Bridge — Network and firewall";
@@ -51,14 +52,15 @@ internal sealed class NetworkForm:Form
         bool remote=allInterfaces.Checked||Selected().Any(c=>!IPAddress.IsLoopback(c.Address));
         allInterfaces.Enabled=!busy;binding.Enabled=!busy&&!allInterfaces.Checked;
         anyClient.Enabled=remote&&!busy;clients.Enabled=remote&&!busy&&!anyClient.Checked;publicNetwork.Enabled=remote&&!busy;
-        apply.Enabled=!busy&&(allInterfaces.Checked||Selected().Length>0);
+        apply.Enabled=!busy&&loadedView!=null&&(allInterfaces.Checked||Selected().Length>0);
     }
     void LoadSettings()
     {
-        loading=true;
+        loading=true;loadedView=null;
         try
         {
-            var c=Config.Load(validateNetwork:false);
+            var c=MappingStore.ReadNetwork()??throw new IOException("Configuration view unavailable. Start or reinstall the service.");
+            loadedView=c;
             binding.Items.Clear();
             var selected=new List<IPAddress>();
             bool invalid=false;
@@ -92,15 +94,10 @@ internal sealed class NetworkForm:Form
             if(MessageBox.Show("Applying network settings starts or restarts the service and disconnects any iSCSI clients. Confirm that all filesystems are unmounted and clients disconnected."+warning,"Apply network configuration",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             busy=true;port.Enabled=false;reload.Enabled=false;UpdateControls();
             output.Text="Applying network settings and firewall; waiting for the service to drain...";
-            string exe=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","IscsiTargets.exe"));
-            var psi=new ProcessStartInfo(exe){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
             var scopes=proposed.AllowAnyClient?new[]{"*"}:addresses;
-            foreach(string arg in new[]{"--configure-network",proposed.BindAllInterfaces?"*":string.Join(",",selected),proposed.Port.ToString(),proposed.AllowPublicNetwork?"all":"private"}.Concat(scopes))psi.ArgumentList.Add(arg);
-            using var process=Process.Start(psi)??throw new IOException("Unable to launch service configuration tool.");
-            var stdout=process.StandardOutput.ReadToEndAsync();var stderr=process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync();
-            output.Text=(await stdout)+Environment.NewLine+(await stderr);
-            if(process.ExitCode!=0)MessageBox.Show("Network update failed. See details in the status box.","iSCSI Bridge",MessageBoxButtons.OK,MessageBoxIcon.Error);
+            if(await PrivilegedApply.Invoke(new[]{"--configure-network-if",loadedView!.Token(),proposed.BindAllInterfaces?"*":string.Join(",",selected),proposed.Port.ToString(),proposed.AllowPublicNetwork?"all":"private"}.Concat(scopes)))
+            {LoadSettings();output.Text="Network settings saved. Service started or restarted.";}
+            else output.Text="Changes were not applied; your edits are retained.";
         }
         catch(Exception e){output.Text=e.Message;}
         finally{busy=false;port.Enabled=true;reload.Enabled=true;UpdateControls();}

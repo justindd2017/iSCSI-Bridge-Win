@@ -7,31 +7,28 @@ namespace IscsiTargetsTray;
 internal static class Program
 {
     [STAThread]
-    static void Main(string[] args)
+    static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        if(args.FirstOrDefault()=="--apply")return PrivilegedApply.RunHelper(args.Skip(1).ToArray());
         if(args.Contains("--manage")||args.Contains("--network"))
         {
-            using var identity=WindowsIdentity.GetCurrent();
-            if(!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
-            {
-                LaunchManager(args.Contains("--network")?"--network":"--manage");return;
-            }
-            using var mutex=new Mutex(true,@"Local\IscsiTargetsMappingManager",out bool first);
-            if(!first){MessageBox.Show("The device mapping manager is already open.");return;}
+            using var mutex=new Mutex(true,args.Contains("--network")?@"Local\IscsiTargetsNetworkWindow":@"Local\IscsiTargetsMappingManager",out bool first);
+            if(!first){MessageBox.Show("This settings window is already open.");return 0;}
             if(args.Contains("--network"))Application.Run(new NetworkForm());
             else Application.Run(new MappingForm());
-            return;
+            return 0;
         }
         using var trayMutex=new Mutex(true,@"Local\IscsiTargetsTray",out bool unique);
-        if(!unique)return;
+        if(!unique)return 0;
         Application.Run(new TrayContext());
+        return 0;
     }
     internal static void LaunchManager(string mode="--manage")
     {
         try
         {
-            Process.Start(new ProcessStartInfo(Environment.ProcessPath!,mode){UseShellExecute=true,Verb="runas"});
+            Process.Start(new ProcessStartInfo(Environment.ProcessPath!,mode){UseShellExecute=true});
         }
         catch(System.ComponentModel.Win32Exception e)when(e.NativeErrorCode==1223){}
         catch(Exception e){MessageBox.Show(e.Message,"iSCSI Bridge",MessageBoxButtons.OK,MessageBoxIcon.Error);}
@@ -78,7 +75,7 @@ internal sealed class MappingForm:Form
     readonly Button apply=new(){Text="Apply mappings",AutoSize=true,Enabled=false};
     readonly Button refresh=new(){Text="Refresh / discard edits",AutoSize=true};
     readonly System.Windows.Forms.Timer timer=new(){Interval=3000};
-    bool loading,dirty,live;
+    bool loading,dirty,live,busy;
     string[]? loadedSelection;
     public MappingForm()
     {
@@ -101,10 +98,10 @@ internal sealed class MappingForm:Form
             dirty=true;apply.Enabled=live;
         };
         refresh.Click+=(_,_)=>{if(!dirty||MessageBox.Show("Discard unapplied edits?","iSCSI Bridge",MessageBoxButtons.YesNo)==DialogResult.Yes){dirty=false;LoadRows();}};
-        apply.Click+=(_,_)=>Apply();
-        timer.Tick+=(_,_)=>{if(!dirty)LoadRows();else UpdateLive();};timer.Start();
+        apply.Click+=async(_,_)=>await Apply();
+        timer.Tick+=(_,_)=>{if(busy)return;if(!dirty)LoadRows();else UpdateLive();};timer.Start();
         FormClosed+=(_,_)=>timer.Dispose();
-        FormClosing+=(_,e)=>{if(dirty&&MessageBox.Show("Discard unapplied edits?","iSCSI Bridge",MessageBoxButtons.YesNo)!=DialogResult.Yes)e.Cancel=true;};
+        FormClosing+=(_,e)=>{if(busy){e.Cancel=true;return;}if(dirty&&MessageBox.Show("Discard unapplied edits?","iSCSI Bridge",MessageBoxButtons.YesNo)!=DialogResult.Yes)e.Cancel=true;};
         LoadRows();
     }
     void UpdateLive()
@@ -145,7 +142,7 @@ internal sealed class MappingForm:Form
         // Allow committing the initial explicit selection without toggling a checkbox.
         if(live&&loadedSelection==null)apply.Enabled=true;
     }
-    void Apply()
+    async Task Apply()
     {
         try
         {
@@ -161,9 +158,13 @@ internal sealed class MappingForm:Form
                 (removed.Length==0?"(none)":string.Join("\n",removed.Select(r=>r.Description)))+
                 "\n\nUnmount filesystems and disconnect clients before removing mappings. Force removal can interrupt I/O and cause data loss. Continue?",
                 "Disconnect selected targets?",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-            MappingStore.WriteSelection(selected);dirty=false;LoadRows();
-            MessageBox.Show("Mappings saved. The running service applies changes automatically. Reservations in use may take time to drain.","iSCSI Bridge");
+            busy=true;list.Enabled=false;refresh.Enabled=false;apply.Enabled=false;
+            if(await PrivilegedApply.Invoke(new[]{"--apply-mappings",MappingStore.SelectionToken(loadedSelection)}.Concat(selected)))
+            {dirty=false;LoadRows();}
+            else info.Text="Changes were not applied; your edits are retained.";
+
         }
         catch(Exception e){MessageBox.Show(e.Message,"Unable to apply mappings",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+        finally{busy=false;list.Enabled=true;refresh.Enabled=true;apply.Enabled=live&&(dirty||loadedSelection==null);}
     }
 }
