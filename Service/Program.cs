@@ -2,7 +2,7 @@ using System.ServiceProcess;
 using System.Text.Json;
 using System.Net;
 
-namespace IscsiTargets;
+namespace IscsiBridgeWin;
 internal static class Program
 {
     static readonly object LogLock=new();
@@ -38,7 +38,7 @@ internal static class Program
                     var traceConfig=Config.Load();
                     traceConfig.TraceScsi=args[1]=="on";
                     Config.Save(traceConfig);
-                    Console.WriteLine("SCSI trace setting saved. Restart IscsiTargets after disconnecting clients.");
+                    Console.WriteLine("SCSI trace setting saved. Restart iSCSI-Bridge-Win after disconnecting clients.");
                     return 0;
                 case "--configure":
                     if(args.Length<2)throw new ArgumentException("--configure <comma-separated local IPs|*> [client IPs/CIDRs/netmasks|*]");
@@ -173,7 +173,7 @@ internal sealed class WindowsService:ServiceBase
 {
     CancellationTokenSource? stop;
     Task? worker;
-    public WindowsService(){ServiceName="IscsiTargets";CanStop=true;AutoLog=false;}
+    public WindowsService(){ServiceName="iSCSI-Bridge-Win";CanStop=true;AutoLog=false;}
     protected override void OnStart(string[] args)
     {
         var config=Config.Load(validateNetwork:false);

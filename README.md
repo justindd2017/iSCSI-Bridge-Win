@@ -1,30 +1,30 @@
-# iSCSI Targets Service
+# iSCSI-Bridge-Win
 
 A Windows 11 x64 service that exports physical SCSI/SAS devices over iSCSI, including LTO tape drives and medium changers. Uses native Windows SCSI pass-through rather than emulating a disk image.
 
-**Experimental — version 0.1b.** Intended for trusted storage networks and testing. Do not use for irreplaceable data without validating the complete workflow.
+**Experimental — version 0.1c-dev.** Intended for trusted storage networks and testing. Do not use for irreplaceable data without validating the complete workflow.
 
 ## Download and install
 
-Download an installer from the [Releases page](https://github.com/justindd2017/iSCSI-Bridge-Win/releases), or build the latest main branch locally using the [local Windows workflow](LOCAL-BUILD.md). Run IscsiTargets-Setup-x64.exe as administrator. GitHub Actions is manual-only on main while CI credits are exhausted.
+Download an installer from the [Releases page](https://github.com/justindd2017/iSCSI-Bridge-Win/releases), or build the latest main branch locally using the [local Windows workflow](LOCAL-BUILD.md). Run iSCSI-Bridge-Win-Setup-x64.exe as administrator. GitHub Actions is manual-only on main while CI credits are exhausted.
 
 The installer is self-contained; Visual Studio, .NET SDK and Inno Setup are not required on the target computer. The 0.1a baseline remains available on its [release page](https://github.com/justindd2017/iSCSI-Bridge-Win/releases/tag/0.1a). Local development builds are generated in dist; the local release script publishes new tagged releases. See [0.1b release notes](RELEASE-NOTES-0.1b.md).
 
-The installer creates the delayed-automatic LocalSystem service **IscsiTargets** (display name **iSCSI Targets Service**), starts it, and adds the Start menu shortcut **iSCSI Targets Service → Configure and list targets**. Default installation directory: C:\Program Files\IscsiTargets.
+The installer creates the delayed-automatic LocalSystem service **iSCSI-Bridge-Win** (display name **iSCSI-Bridge-Win**), starts it, and adds the Start menu shortcut **iSCSI-Bridge-Win → Configure and list targets**. Default installation directory: C:\Program Files\iSCSI-Bridge-Win.
 
 ### In-place upgrade
 
 1. Unmount LTFS and other filesystems, finish physical I/O, and disconnect all iSCSI initiators. Close or save any open settings windows.
-2. Run the newer IscsiTargets-Setup-x64.exe as administrator. No manual uninstall is required. Setup recognizes the existing service, retains its installation directory and SCM registration, closes the installed tray and waits for the old service process to exit before replacing files. An already-running service is restarted; an intentionally stopped service remains stopped. Fresh installs start automatically.
+2. Run the newer iSCSI-Bridge-Win-Setup-x64.exe as administrator. No manual uninstall is required. Setup recognizes the existing service, retains its installation directory and, for already-renamed installations, its SCM registration, closes the installed tray and waits for the old service process to exit before replacing files. An already-running service is restarted; an intentionally stopped service remains stopped. Fresh installs start automatically.
 3. Reopen the tray and reconnect initiators when installation is complete.
 
 For an unattended deployment, after coordinating downtime:
 
-    IscsiTargets-Setup-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG
+    iSCSI-Bridge-Win-Setup-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG
 
 Setup checks the existing service executable path and account, refuses a conflicting installation or a busy configuration helper, and never force-terminates a service executing physical I/O. A stop or startup failure is reported. If installation is canceled before copying, Setup attempts to resume the previously running service. If file replacement or startup fails, rerun Setup after correcting the error; automatic binary rollback is not implemented.
 
-The existing AppId, service name, machine registry mappings, configuration and logs under C:\ProgramData\IscsiTargets, DPAPI credentials and initiator settings are retained. The service reconciles its own firewall/IPsec rules at startup. The tray starts at sign-in, and interactive Setup offers to launch it immediately.
+The installer retains the existing AppId, device mappings, configuration, logs, DPAPI credentials and initiator settings. For upgrades from 0.1a/0.1b, the old IscsiTargets service is stopped, its startup mode and dependencies carried to the new iSCSI-Bridge-Win service, and the old registration removed after the replacement starts (or remains stopped if it was stopped before). Custom SCM ACLs, failure actions and other advanced service settings are not migrated. Setup refuses to rename a service with dependent services. The existing installation directory is retained; fresh installs use C:\Program Files\iSCSI-Bridge-Win. Legacy config and registry mappings are copied into the new ProgramData and registry locations when absent, and the old copies are retained as backups. The original iSCSI target IQNs are intentionally unchanged so saved initiator connections remain valid. The service reconciles its own firewall/IPsec rules at startup. The tray starts at sign-in, and interactive Setup offers to launch it immediately.
 
 ### Uninstall
 
@@ -50,11 +50,11 @@ The service discovers devices automatically using SetupAPI and DOS device aliase
 
 ## Tray application and persistent device mappings
 
-The installer adds the iSCSI Bridge tray at Windows sign-in and Start menu shortcuts. Double-click the tray icon or choose **Manage device mappings**. Both settings windows open without elevation. Review and edit locally, then Apply requests administrator approval for the specific change. Canceling UAC leaves unsaved edits intact. Network settings are displayed from a read-only registry projection; the private configuration and logs remain administrator/SYSTEM-only.
+The installer adds the iSCSI-Bridge-Win tray at Windows sign-in and Start menu shortcuts. Double-click the tray icon or choose **Manage device mappings**. Both settings windows open without elevation. Review and edit locally, then Apply requests administrator approval for the specific change. Canceling UAC leaves unsaved edits intact. Network settings are displayed from a read-only registry projection; the private configuration and logs remain administrator/SYSTEM-only.
 
 - Check devices to advertise them as iSCSI targets. Checked but disconnected devices remain unreserved.
 - Uncheck devices to remove their export. If connected, unmount and disconnect first. The manager warns before forcibly removing a connected mapping; the service closes its session and releases the native handle when outstanding physical I/O returns. This can interrupt an active filesystem and should not be used as a normal eject procedure.
-- Apply saves an atomic REG_MULTI_SZ value named EnabledTargets under HKLM\SOFTWARE\IscsiTargets (64-bit registry). The value persists across reboot, service restart and uninstall/reinstall. Missing value preserves the pre-upgrade automatic export policy and legacy DisabledTargets; applying creates an explicit allowlist, including an empty list if no devices are checked. The explicit list replaces the old JSON DisabledTargets policy, but never bypasses hardware eligibility checks.
+- Apply saves an atomic REG_MULTI_SZ value named EnabledTargets under HKLM\SOFTWARE\iSCSI-Bridge-Win (64-bit registry). The value persists across reboot, service restart and uninstall/reinstall. Missing value preserves the pre-upgrade automatic export policy and legacy DisabledTargets; applying creates an explicit allowlist, including an empty list if no devices are checked. The explicit list replaces the old JSON DisabledTargets policy, but never bypasses hardware eligibility checks.
 - New devices are not exported automatically after an explicit selection is saved. A missing/offline selected device remains in the list until removed. Hardware reenumeration can change an IQN; review and select the new identity rather than automatically mapping different hardware.
 - The service checks mappings before login and physical commands, and polls active mappings every 500 ms. There is no service restart for mapping changes. A physical SCSI command in progress is not canceled.
 - The read-only tray status uses a service-published registry inventory; a stale inventory is marked unavailable. Only administrators/SYSTEM can modify the mapping key under normal Windows registry permissions.
@@ -84,9 +84,9 @@ Settings persist in config.json; the original BindAddress remains a migration fa
 
 Elevated command-line examples (replace example addresses with actual values):
 
-    IscsiTargets.exe --configure-network "192.168.10.50,fd00:1234::50" 3260 private 192.168.10.0/24 fd00:1234::/64
-    IscsiTargets.exe --configure-network "*" 3260 private 192.168.10.0/255.255.255.0 fd00:1234::/64
-    IscsiTargets.exe --configure-network "*" 3260 private "*"
+    iSCSI-Bridge-Win.exe --configure-network "192.168.10.50,fd00:1234::50" 3260 private 192.168.10.0/24 fd00:1234::/64
+    iSCSI-Bridge-Win.exe --configure-network "*" 3260 private 192.168.10.0/255.255.255.0 fd00:1234::/64
+    iSCSI-Bridge-Win.exe --configure-network "*" 3260 private "*"
 
 Quote a comma-separated binding list or wildcard in PowerShell. The last example accepts any initiator; use only on an isolated trusted network. Use all instead of private to deliberately include Public firewall profiles.
 
@@ -130,10 +130,10 @@ The Windows iSCSI initiator may require larger transfer limits for LTO/LTFS. A Q
 | FirstBurstLength | 1048576 | 1 MiB |
 | MaxRecvDataSegmentLength | 4194304 | 4 MiB |
 
-Run the installed utility on the **initiator**, in elevated PowerShell. Report existing settings first:
+Run the installed utility on the **initiator**, in elevated PowerShell. For an upgraded installation, substitute the retained installation directory in the examples. Report existing settings first:
 
 ~~~powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramFiles\IscsiTargets\Configure-LtfsInitiator.ps1"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramFiles\iSCSI-Bridge-Win\Configure-LtfsInitiator.ps1"
 ~~~
 
 For a separate initiator, copy the script to that computer and substitute its local path; the target service does not need to be installed there.
@@ -141,7 +141,7 @@ For a separate initiator, copy the script to that computer and substitute its lo
 Disconnect **all** iSCSI sessions before applying the settings:
 
 ~~~powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramFiles\IscsiTargets\Configure-LtfsInitiator.ps1" -Apply
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramFiles\iSCSI-Bridge-Win\Configure-LtfsInitiator.ps1" -Apply
 ~~~
 
 The utility backs up affected Parameters registry keys and records originally absent values under an IscsiInitiatorBackup-* directory in the current user's profile. Settings are system-wide, not per target. Reboot Windows, rediscover/connect, and repeat xTalk LTFS_HBA_Ready. The installer never applies these changes automatically.
@@ -155,15 +155,15 @@ Open the Start menu management shortcut for listing devices, configuring network
 Alternatively, use elevated PowerShell:
 
 ~~~powershell
-$exe = "$env:ProgramFiles\IscsiTargets\IscsiTargets.exe"
+$exe = "$env:ProgramFiles\iSCSI-Bridge-Win\iSCSI-Bridge-Win.exe"
 & $exe --list
 & $exe --diagnose
-Get-Service IscsiTargets
+Get-Service iSCSI-Bridge-Win
 ~~~
 
 Discovery diagnostics include device and adapter buses, SCSI addresses, metadata query failures, duplicate suppression and offline status. The list describes physical eligibility; disabled targets in configuration are not published.
 
-Configuration: C:\ProgramData\IscsiTargets\config.json
+Configuration: C:\ProgramData\iSCSI-Bridge-Win\config.json
 
 ~~~json
 {
@@ -190,13 +190,13 @@ For a failed command or LTFS operation, disconnect clients, enable tracing and r
 
 ~~~powershell
 & $exe --trace on
-Restart-Service IscsiTargets
+Restart-Service iSCSI-Bridge-Win
 ~~~
 
 Reconnect, reproduce the issue, then inspect:
 
 ~~~powershell
-Get-Content "$env:ProgramData\IscsiTargets\service.log" -Tail 200
+Get-Content "$env:ProgramData\iSCSI-Bridge-Win\service.log" -Tail 200
 ~~~
 
 The log contains login stages and negotiation, device-open failures, CDBs, transfer lengths, SCSI status/sense, pass-through Win32 errors and elapsed times. Tape payloads are not logged. Errors are logged even with command tracing disabled. Logs rotate at approximately 4 MiB into service.log.old.
@@ -205,7 +205,7 @@ After diagnosis, disconnect clients and run:
 
 ~~~powershell
 & $exe --trace off
-Restart-Service IscsiTargets
+Restart-Service iSCSI-Bridge-Win
 ~~~
 
 ### Known issues and validation
@@ -229,13 +229,13 @@ SCSI commands are not filtered by opcode or purpose. REPORT LUNS is generated lo
 
 Only developers building their own installer need Visual Studio 2022 or the .NET 8 SDK with Windows x64 build support, and Inno Setup 6.
 
-Open iSCSI_Targets_Service.sln or run from the project directory:
+Open iSCSI-Bridge-Win.sln or run from the project directory:
 
 ~~~powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-Installer.ps1
 ~~~
 
-The build compiles the solution, publishes a self-contained win-x64 executable, validates packaged PowerShell script syntax, runs hardware-independent self-tests and creates dist\IscsiTargets-Setup-x64.exe.
+The build compiles the solution, publishes a self-contained win-x64 executable, validates packaged PowerShell script syntax, runs hardware-independent self-tests and creates dist\iSCSI-Bridge-Win-Setup-x64.exe.
 
 The [GitHub Actions workflow](.github/workflows/iscsi-targets.yml) performs the Windows build and publishes the installer artifact. Tests cover transport eligibility, readable IQNs and VPD fallback, PDU framing, discovery/login/logout, exclusive-open contention and release, heartbeat timeout and responsive idle sessions for disks/tapes/changers, and large synthetic tape transfers with residual and sense reporting. They do not replace physical device testing.
 

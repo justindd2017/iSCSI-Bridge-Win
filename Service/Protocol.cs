@@ -4,7 +4,7 @@ using System.Net.Sockets;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
-namespace IscsiTargets;
+namespace IscsiBridgeWin;
 
 internal sealed class Pdu
 {

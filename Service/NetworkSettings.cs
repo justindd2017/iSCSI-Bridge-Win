@@ -3,10 +3,11 @@ using System.ServiceProcess;
 using System.Security.Principal;
 using System.Diagnostics;
 
-namespace IscsiTargets;
+namespace IscsiBridgeWin;
 internal static class NetworkSettings
 {
-    const string RuleName="iSCSI Bridge managed inbound TCP {38A40C29-FCF8-49DD-B048-D6D18DD9A762}";
+    const string LegacyRuleName="iSCSI Bridge managed inbound TCP {38A40C29-FCF8-49DD-B048-D6D18DD9A762}";
+    const string RuleName="iSCSI-Bridge-Win managed inbound TCP {38A40C29-FCF8-49DD-B048-D6D18DD9A762}";
     static dynamic Com(string progId)=>Activator.CreateInstance(Type.GetTypeFromProgID(progId,true)!)!;
     static void Admin()
     {
@@ -18,6 +19,7 @@ internal static class NetworkSettings
         Admin();
         dynamic policy=Com("HNetCfg.FwPolicy2");
         policy.Rules.Remove(RuleName);
+        policy.Rules.Remove(LegacyRuleName);
         RunIpsec(null);
     }
     internal static void SyncFirewall(Config c)
@@ -28,11 +30,12 @@ internal static class NetworkSettings
         {
             dynamic policy=Com("HNetCfg.FwPolicy2");
             policy.Rules.Remove(RuleName);
+        policy.Rules.Remove(LegacyRuleName);
             RunIpsec(c);
             if(c.Security.IpsecMode!="Off"||scope.Length==0)return; // loopback/empty authorization: no inbound allow rule
             dynamic rule=Com("HNetCfg.FWRule");
             rule.Name=RuleName;
-            rule.Description="Managed by iSCSI Bridge. Configured local IPs, TCP port and authorized remote initiator scope.";
+            rule.Description="Managed by iSCSI-Bridge-Win. Configured local IPs, TCP port and authorized remote initiator scope.";
             rule.ApplicationName=Environment.ProcessPath!;
             rule.Protocol=6;
             rule.LocalPorts=c.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -102,7 +105,7 @@ internal static class NetworkSettings
     }
     static void ApplyCore(Action<Config,Config> change)
     {
-        using var mutex=new Mutex(false,@"Global\IscsiTargetsNetworkSettings");
+        using var mutex=new Mutex(false,@"Global\IscsiBridgeWinNetworkSettings");
         bool locked=false;
         try
         {
@@ -115,7 +118,7 @@ internal static class NetworkSettings
             NetworkPolicy.Validate(next);
             var missing=NetworkPolicy.MissingAddresses(next);
             if(missing.Length!=0)throw new IOException("Selected IPs are not currently assigned to active local interfaces: "+string.Join(", ",missing.Select(a=>a.ToString())));
-            using var service=new ServiceController("IscsiTargets");
+            using var service=new ServiceController("iSCSI-Bridge-Win");
             var state=service.Status;
             if(state!=ServiceControllerStatus.Running&&state!=ServiceControllerStatus.Stopped)
                 throw new IOException("Service is transitioning; wait for it to finish before configuring networking.");

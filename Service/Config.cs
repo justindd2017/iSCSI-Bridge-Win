@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text.Json;
 
-namespace IscsiTargets;
+namespace IscsiBridgeWin;
 internal sealed class Config
 {
     public string BindAddress {get;set;}="127.0.0.1"; // legacy single-address setting
@@ -17,7 +17,7 @@ internal sealed class Config
     public int IoTimeoutSeconds {get;set;}=30;
     public bool TraceScsi {get;set;}=false;
     public string[] DisabledTargets {get;set;}=[];
-    public static string DirectoryPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"IscsiTargets");
+    public static string DirectoryPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"iSCSI-Bridge-Win");
     public static string FilePath=>Path.Combine(DirectoryPath,"config.json");
     public static Config Load(bool validateNetwork=true)
     {

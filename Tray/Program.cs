@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using System.Security.Principal;
-using IscsiTargets;
+using IscsiBridgeWin;
 
-namespace IscsiTargetsTray;
+namespace IscsiBridgeWin.Tray;
 
 internal static class Program
 {
@@ -18,13 +18,13 @@ internal static class Program
         if(args.FirstOrDefault()=="--apply")return PrivilegedApply.RunHelper(args.Skip(1).ToArray());
         if(args.Contains("--manage")||args.Contains("--network"))
         {
-            using var mutex=new Mutex(true,args.Contains("--network")?@"Local\IscsiTargetsNetworkWindow":@"Local\IscsiTargetsMappingManager",out bool first);
+            using var mutex=new Mutex(true,args.Contains("--network")?@"Local\IscsiBridgeWinNetworkWindow":@"Local\IscsiBridgeWinMappingManager",out bool first);
             if(!first){MessageBox.Show("This settings window is already open.");return 0;}
             if(args.Contains("--network"))Application.Run(new NetworkForm());
             else Application.Run(new MappingForm());
             return 0;
         }
-        using var trayMutex=new Mutex(true,@"Local\IscsiTargetsTray",out bool unique);
+        using var trayMutex=new Mutex(true,@"Local\IscsiBridgeWinTray",out bool unique);
         if(!unique)return 0;
         Application.Run(new TrayContext());
         return 0;
@@ -38,7 +38,7 @@ internal static class Program
             Process.Start(psi);
         }
         catch(System.ComponentModel.Win32Exception e)when(e.NativeErrorCode==1223){}
-        catch(Exception e){MessageBox.Show(e.Message,"iSCSI Bridge",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+        catch(Exception e){MessageBox.Show(e.Message,"iSCSI-Bridge-Win",MessageBoxButtons.OK,MessageBoxIcon.Error);}
     }
     internal static void LaunchManager(string mode="--manage")
     {
@@ -47,7 +47,7 @@ internal static class Program
             Process.Start(new ProcessStartInfo(Environment.ProcessPath!,mode){UseShellExecute=true});
         }
         catch(System.ComponentModel.Win32Exception e)when(e.NativeErrorCode==1223){}
-        catch(Exception e){MessageBox.Show(e.Message,"iSCSI Bridge",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+        catch(Exception e){MessageBox.Show(e.Message,"iSCSI-Bridge-Win",MessageBoxButtons.OK,MessageBoxIcon.Error);}
     }
 }
 internal sealed class TrayContext:ApplicationContext
@@ -67,7 +67,7 @@ internal sealed class TrayContext:ApplicationContext
         });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit tray (service keeps running)",null,(_,_)=>ExitThread());
-        icon=new NotifyIcon{Icon=SystemIcons.Application,Text="iSCSI Bridge",Visible=true,ContextMenuStrip=menu};
+        icon=new NotifyIcon{Icon=SystemIcons.Application,Text="iSCSI-Bridge-Win",Visible=true,ContextMenuStrip=menu};
         icon.DoubleClick+=(_,_)=>Program.LaunchManager();
         timer.Tick+=(_,_)=>RefreshStatus();timer.Start();RefreshStatus();
     }
@@ -78,9 +78,9 @@ internal sealed class TrayContext:ApplicationContext
             var inv=MappingStore.ReadInventory();
             bool live=inv!=null&&DateTimeOffset.UtcNow-inv.Updated<TimeSpan.FromSeconds(15);
             status.Text=live?$"{inv!.Devices.Count(d=>d.Enabled)} mapped / {inv.Devices.Count(d=>d.Reserved)} reserved":"Service inventory unavailable";
-            icon.Text="iSCSI Bridge: "+status.Text;
+            icon.Text="iSCSI-Bridge-Win: "+status.Text;
         }
-        catch{status.Text="Service inventory unavailable";icon.Text="iSCSI Bridge";}
+        catch{status.Text="Service inventory unavailable";icon.Text="iSCSI-Bridge-Win";}
     }
     protected override void ExitThreadCore(){timer.Stop();timer.Dispose();icon.Visible=false;icon.Dispose();menu.Dispose();base.ExitThreadCore();}
 }
@@ -95,7 +95,7 @@ internal sealed class MappingForm:Form
     string[]? loadedSelection;
     public MappingForm()
     {
-        Text="iSCSI Bridge — physical device mappings";
+        Text="iSCSI-Bridge-Win — physical device mappings";
         MinimumSize=new Size(760,420);Size=new Size(1050,550);StartPosition=FormStartPosition.CenterScreen;
         list.Columns.Add("Export",70);list.Columns.Add("Device",260);list.Columns.Add("Type",85);list.Columns.Add("Status",225);list.Columns.Add("Target IQN",350);
         var header=new Label{Dock=DockStyle.Fill,Text="Checked devices are offered to iSCSI initiators. Only connected devices hold a native reservation. Uncheck to stop exporting and release the reservation.",Padding=new Padding(8),AutoSize=false};
@@ -113,11 +113,11 @@ internal sealed class MappingForm:Form
             if(e.NewValue==CheckState.Checked&&!row.Eligible&&!row.Enabled){e.NewValue=e.CurrentValue;return;}
             dirty=true;apply.Enabled=live;
         };
-        refresh.Click+=(_,_)=>{if(!dirty||MessageBox.Show("Discard unapplied edits?","iSCSI Bridge",MessageBoxButtons.YesNo)==DialogResult.Yes){dirty=false;LoadRows();}};
+        refresh.Click+=(_,_)=>{if(!dirty||MessageBox.Show("Discard unapplied edits?","iSCSI-Bridge-Win",MessageBoxButtons.YesNo)==DialogResult.Yes){dirty=false;LoadRows();}};
         apply.Click+=async(_,_)=>await Apply();
         timer.Tick+=(_,_)=>{if(busy)return;if(!dirty)LoadRows();else UpdateLive();};timer.Start();
         FormClosed+=(_,_)=>timer.Dispose();
-        FormClosing+=(_,e)=>{if(busy){e.Cancel=true;return;}if(dirty&&MessageBox.Show("Discard unapplied edits?","iSCSI Bridge",MessageBoxButtons.YesNo)!=DialogResult.Yes)e.Cancel=true;};
+        FormClosing+=(_,e)=>{if(busy){e.Cancel=true;return;}if(dirty&&MessageBox.Show("Discard unapplied edits?","iSCSI-Bridge-Win",MessageBoxButtons.YesNo)!=DialogResult.Yes)e.Cancel=true;};
         LoadRows();
     }
     void UpdateLive()

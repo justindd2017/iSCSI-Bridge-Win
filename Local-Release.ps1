@@ -63,7 +63,7 @@ try {
     Invoke-Native git @('diff','--quiet')
     if ((Git-Text @('write-tree')) -ne $tree) { throw 'Staged sources changed during build.' }
     if (Git-Text @('ls-files','--others','--exclude-standard')) { throw 'Build created untracked source files.' }
-    $installer = Get-Item .\dist\IscsiTargets-Setup-x64.exe
+    $installer = Get-Item .\dist\iSCSI-Bridge-Win-Setup-x64.exe
     if ($installer.Length -le 0) { throw 'Installer is empty.' }
 
     if (Git-Text @('diff','--cached','--name-only')) {
@@ -95,7 +95,7 @@ try {
     Invoke-Native git @('push','origin',"$($sha):refs/tags/$Version")
     $actual = ((Invoke-Native gh @('api',"repos/$repo/git/ref/tags/$Version",'--jq','.object.sha')) -join '').Trim()
     if ($actual -ne $sha) { throw "Release tag mismatch: expected $sha, got $actual. No release published." }
-    $arguments = @('release','create',$Version,$installer.FullName,$checksum,$manifest,'--repo',$repo,'--verify-tag','--title',"iSCSI Bridge $Version",'--notes-file',$notesPath)
+    $arguments = @('release','create',$Version,$installer.FullName,$checksum,$manifest,'--repo',$repo,'--verify-tag','--title',"iSCSI-Bridge-Win $Version",'--notes-file',$notesPath)
     if ($Prerelease) { $arguments += '--prerelease' }
     Invoke-Native gh $arguments
     $published = ((Invoke-Native gh @('release','view',$Version,'--repo',$repo,'--json','url,tagName,isDraft,assets')) -join [Environment]::NewLine) | ConvertFrom-Json

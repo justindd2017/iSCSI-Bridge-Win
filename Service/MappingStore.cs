@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Security.Cryptography;
 using System.Security.Principal;
 
-namespace IscsiTargets;
+namespace IscsiBridgeWin;
 
 internal record MappingRow(string Name,string Kind,string Description,string Path,bool Eligible,bool Enabled,bool Reserved,string Reason);
 internal record MappingInventory(DateTimeOffset Updated,MappingRow[] Devices);
@@ -17,7 +17,7 @@ internal record NetworkView(string BindAddress,string[]? BindAddresses,bool Bind
 }
 internal static class MappingStore
 {
-    internal const string KeyPath=@"SOFTWARE\IscsiTargets";
+    internal const string KeyPath=@"SOFTWARE\iSCSI-Bridge-Win";
     internal const string SelectionValue="EnabledTargets";
     const string InventoryValue="Inventory";
     const string NetworkValue="NetworkView";
@@ -52,7 +52,7 @@ internal static class MappingStore
         using var identity=WindowsIdentity.GetCurrent();
         if(!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
             throw new UnauthorizedAccessException("Administrator approval is required.");
-        using var mutex=new Mutex(false,@"Global\IscsiTargetsMappingWrite");
+        using var mutex=new Mutex(false,@"Global\IscsiBridgeWinMappingWrite");
         bool locked=false;
         try
         {
@@ -91,7 +91,7 @@ internal static class MappingStore
     internal static void Test()
     {
         using var root=RegistryKey.OpenBaseKey(RegistryHive.CurrentUser,RegistryView.Registry64);
-        string path=@"Software\IscsiTargets-Test-"+Guid.NewGuid().ToString("N");
+        string path=@"Software\IscsiBridgeWin-Test-"+Guid.NewGuid().ToString("N");
         const string a="iqn.2026-12.local.iscsitargets:test-a",b="iqn.2026-12.local.iscsitargets:test-b";
         try
         {

@@ -1,4 +1,4 @@
-name: iSCSI Targets Windows
+name: iSCSI-Bridge-Win Windows
 on:
   workflow_dispatch:
 permissions:
@@ -57,6 +57,6 @@ jobs:
         run: ./Build-Installer.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: IscsiTargets-Setup-x64
+          name: iSCSI-Bridge-Win-Setup-x64
           path: dist/*.exe
           if-no-files-found: error

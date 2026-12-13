@@ -2,9 +2,9 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "IscsiTargets", "IscsiTargets\IscsiTargets.csproj", "{951C7DFE-2961-43E4-9D6E-A1C837A8F667}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "iSCSI-Bridge-Win", "Service\iSCSI-Bridge-Win.csproj", "{951C7DFE-2961-43E4-9D6E-A1C837A8F667}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "IscsiTargetsTray", "Tray\IscsiTargetsTray.csproj", "{D28A9A24-18E3-4A78-BF71-43171ADCBCE5}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "iSCSI-Bridge-Win-Tray", "Tray\iSCSI-Bridge-Win-Tray.csproj", "{D28A9A24-18E3-4A78-BF71-43171ADCBCE5}"
 EndProject
 Global
  GlobalSection(SolutionConfigurationPlatforms) = preSolution

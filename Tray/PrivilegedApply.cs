@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Security.Principal;
 
-namespace IscsiTargetsTray;
+namespace IscsiBridgeWin.Tray;
 internal static class PrivilegedApply
 {
     internal static bool IsAdmin()
@@ -9,7 +9,7 @@ internal static class PrivilegedApply
         using var identity=WindowsIdentity.GetCurrent();
         return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
     }
-    internal static string ServiceExe=>Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","IscsiTargets.exe"));
+    internal static string ServiceExe=>Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","iSCSI-Bridge-Win.exe"));
     internal static async Task<bool> Invoke(IEnumerable<string> args)
     {
         var psi=new ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=true};
@@ -37,9 +37,9 @@ internal static class PrivilegedApply
             var stdout=p.StandardOutput.ReadToEndAsync();var stderr=p.StandardError.ReadToEndAsync();
             p.WaitForExit();
             MessageBox.Show(stdout.GetAwaiter().GetResult()+Environment.NewLine+stderr.GetAwaiter().GetResult(),
-                "iSCSI Bridge",MessageBoxButtons.OK,p.ExitCode==0?MessageBoxIcon.Information:MessageBoxIcon.Error);
+                "iSCSI-Bridge-Win",MessageBoxButtons.OK,p.ExitCode==0?MessageBoxIcon.Information:MessageBoxIcon.Error);
             return p.ExitCode;
         }
-        catch(Exception e){MessageBox.Show(e.Message,"iSCSI Bridge",MessageBoxButtons.OK,MessageBoxIcon.Error);return 1;}
+        catch(Exception e){MessageBox.Show(e.Message,"iSCSI-Bridge-Win",MessageBoxButtons.OK,MessageBoxIcon.Error);return 1;}
     }
 }

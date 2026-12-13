@@ -1,11 +1,11 @@
 $ErrorActionPreference = 'Stop'
-$exe = Join-Path $PSScriptRoot 'IscsiTargets.exe'
+$exe = Join-Path $PSScriptRoot 'iSCSI-Bridge-Win.exe'
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Start-Process powershell.exe -Verb RunAs -ArgumentList ('-NoExit -ExecutionPolicy Bypass -File "' + $PSCommandPath + '"')
     exit
 }
 while ($true) {
-    Write-Host "`niSCSI Targets Service"
+    Write-Host "`niSCSI-Bridge-Win"
     Write-Host '1. List physical targets'
     Write-Host '2. Configure listener and allowed clients'
     Write-Host '3. Start service'
@@ -31,10 +31,10 @@ while ($true) {
                     if ($LASTEXITCODE -ne 0) { throw 'Configuration failed' }
                 }
             }
-            '3' { Start-Service IscsiTargets }
-            '4' { Stop-Service IscsiTargets }
-            '5' { Get-Content "$env:ProgramData\IscsiTargets\config.json" }
-            '6' { Get-Content "$env:ProgramData\IscsiTargets\service.log" -Tail 50 }
+            '3' { Start-Service iSCSI-Bridge-Win }
+            '4' { Stop-Service iSCSI-Bridge-Win }
+            '5' { Get-Content "$env:ProgramData\iSCSI-Bridge-Win\config.json" }
+            '6' { Get-Content "$env:ProgramData\iSCSI-Bridge-Win\service.log" -Tail 50 }
             '7' { & $exe --trace on }
             '8' { & $exe --trace off }
             '0' { exit }

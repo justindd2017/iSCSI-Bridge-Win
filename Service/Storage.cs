@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
-namespace IscsiTargets;
+namespace IscsiBridgeWin;
 
 internal record Device(string Path, string Kind, string Name, string Description, bool Eligible, string Reason, string? Address=null);
 internal record ScsiResult(byte Status, byte[] Data, byte[] Sense, int Transferred)

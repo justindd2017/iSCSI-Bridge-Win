@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Security.Cryptography;
 
-namespace IscsiTargets;
+namespace IscsiBridgeWin;
 internal sealed class SecurityOptions
 {
     public string ChapMode {get;set;}="None"; // None, OneWay, Mutual

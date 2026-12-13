@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace IscsiTargets;
+namespace IscsiBridgeWin;
 // Per-connection RFC 7143 security-stage state. No physical device is claimed until
 // authentication completes. CHAP algorithm 5 is MD5, as used by Windows iSCSI.
 internal sealed class ChapLogin(SecurityOptions options,bool discovery)

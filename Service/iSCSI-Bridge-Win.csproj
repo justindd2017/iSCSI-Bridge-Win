@@ -8,7 +8,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <AssemblyName>IscsiTargets</AssemblyName>
+    <AssemblyName>iSCSI-Bridge-Win</AssemblyName>
+    <RootNamespace>IscsiBridgeWin</RootNamespace>
+    <Product>iSCSI-Bridge-Win</Product>
+    <AssemblyTitle>iSCSI-Bridge-Win Service</AssemblyTitle>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />

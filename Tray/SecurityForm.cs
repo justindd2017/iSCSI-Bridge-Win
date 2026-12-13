@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json;
-using IscsiTargets;
+using IscsiBridgeWin;
 
-namespace IscsiTargetsTray;
+namespace IscsiBridgeWin.Tray;
 internal sealed class SecurityForm:Form
 {
     readonly ComboBox chap=new(){DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill};
@@ -17,7 +17,7 @@ internal sealed class SecurityForm:Form
     bool busy;
     public SecurityForm()
     {
-        Text="iSCSI Bridge — CHAP and IPsec (administrator)";
+        Text="iSCSI-Bridge-Win — CHAP and IPsec (administrator)";
         Size=new Size(760,590);MinimumSize=new Size(650,520);StartPosition=FormStartPosition.CenterScreen;
         chap.Items.AddRange(new object[]{"None","OneWay","Mutual"});
         ipsec.Items.AddRange(new object[]{"Off","Psk","SystemPolicy"});
@@ -61,7 +61,7 @@ internal sealed class SecurityForm:Form
                 MutualName=reverseName.Enabled?reverseName.Text:"",MutualSecret=reverseSecret.Enabled?reverseSecret.Text:"",
                 IpsecMode=(string?)ipsec.SelectedItem??"Off",IpsecKey=key.Enabled?key.Text:""};
             opt.Validate();
-            if(MessageBox.Show("Unmount all filesystems and disconnect initiators before applying security changes. Continue?","iSCSI Bridge",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            if(MessageBox.Show("Unmount all filesystems and disconnect initiators before applying security changes. Continue?","iSCSI-Bridge-Win",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             busy=true;RefreshControls();status.Text="Applying security policy...";
             var psi=new ProcessStartInfo(PrivilegedApply.ServiceExe,"--configure-security-stdin"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
             using var proc=Process.Start(psi)??throw new IOException("Cannot launch security helper.");
@@ -69,7 +69,7 @@ internal sealed class SecurityForm:Form
             await proc.StandardInput.WriteAsync(JsonSerializer.Serialize(new SecurityUpdate(revision,opt)));proc.StandardInput.Close();
             await proc.WaitForExitAsync();
             status.Text=(await stdout)+Environment.NewLine+(await stderr);
-            if(proc.ExitCode==0){revision=opt.Revision();MessageBox.Show("Security settings applied.","iSCSI Bridge");CloseAfterSave();}
+            if(proc.ExitCode==0){revision=opt.Revision();MessageBox.Show("Security settings applied.","iSCSI-Bridge-Win");CloseAfterSave();}
         }
         catch(Exception ex){status.Text=ex.Message;}
         finally{busy=false;RefreshControls();}

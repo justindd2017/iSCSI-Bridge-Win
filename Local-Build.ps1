@@ -12,7 +12,7 @@ try {
     }
     if ($InnoSetupPath) { & .\Build-Installer.ps1 -InnoSetupPath $InnoSetupPath }
     else { & .\Build-Installer.ps1 }
-    $installer = Get-Item .\dist\IscsiTargets-Setup-x64.exe
+    $installer = Get-Item .\dist\iSCSI-Bridge-Win-Setup-x64.exe
     Get-FileHash $installer.FullName -Algorithm SHA256 | Format-List
     Write-Host "Installer: $($installer.FullName)"
 } finally { Pop-Location }

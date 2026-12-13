@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 
-namespace IscsiTargets;
+namespace IscsiBridgeWin;
 internal static class NetworkPolicy
 {
     internal static IPAddress Parse(string value)

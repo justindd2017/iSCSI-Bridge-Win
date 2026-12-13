@@ -6,13 +6,16 @@
     <PlatformTarget>x64</PlatformTarget><Platforms>x64</Platforms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
-    <AssemblyName>IscsiTargetsTray</AssemblyName>
+    <AssemblyName>iSCSI-Bridge-Win-Tray</AssemblyName>
+    <RootNamespace>IscsiBridgeWin.Tray</RootNamespace>
+    <Product>iSCSI-Bridge-Win</Product>
+    <AssemblyTitle>iSCSI-Bridge-Win Tray</AssemblyTitle>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
-    <Compile Include="../IscsiTargets/MappingStore.cs" Link="MappingStore.cs" />
-    <Compile Include="../IscsiTargets/Config.cs" Link="Config.cs" />
-    <Compile Include="../IscsiTargets/SecurityOptions.cs" Link="SecurityOptions.cs" />
-    <Compile Include="../IscsiTargets/NetworkPolicy.cs" Link="NetworkPolicy.cs" />
+    <Compile Include="../Service/MappingStore.cs" Link="MappingStore.cs" />
+    <Compile Include="../Service/Config.cs" Link="Config.cs" />
+    <Compile Include="../Service/SecurityOptions.cs" Link="SecurityOptions.cs" />
+    <Compile Include="../Service/NetworkPolicy.cs" Link="NetworkPolicy.cs" />
   </ItemGroup>
 </Project>

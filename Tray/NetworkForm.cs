@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using System.Net;
-using IscsiTargets;
+using IscsiBridgeWin;
 
-namespace IscsiTargetsTray;
+namespace IscsiBridgeWin.Tray;
 internal sealed class NetworkForm:Form
 {
     sealed record Choice(IPAddress Address,string Label){public override string ToString()=>Label;}
@@ -20,7 +20,7 @@ internal sealed class NetworkForm:Form
     NetworkView? loadedView;
     public NetworkForm()
     {
-        Text="iSCSI Bridge — Network and firewall";
+        Text="iSCSI-Bridge-Win — Network and firewall";
         MinimumSize=new Size(740,590);Size=new Size(880,720);StartPosition=FormStartPosition.CenterScreen;
         var panel=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(12),ColumnCount=2,RowCount=9};
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,165));panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
