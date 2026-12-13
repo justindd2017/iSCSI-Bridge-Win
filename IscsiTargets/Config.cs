@@ -15,14 +15,14 @@ internal sealed class Config
     public string[] DisabledTargets {get;set;}=[];
     public static string DirectoryPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"IscsiTargets");
     public static string FilePath=>Path.Combine(DirectoryPath,"config.json");
-    public static Config Load()
+    public static Config Load(bool validateNetwork=true)
     {
         var c=File.Exists(FilePath)?JsonSerializer.Deserialize<Config>(File.ReadAllText(FilePath))??throw new IOException("Empty config"):new Config();
         if(!IPAddress.TryParse(c.BindAddress,out _)||c.Port<1||c.Port>65535||
             c.IdleProbeSeconds<1||c.IdleProbeSeconds>3600||c.ProbeTimeoutSeconds<1||c.ProbeTimeoutSeconds>300||
             c.IoTimeoutSeconds<1||c.IoTimeoutSeconds>3600||c.AllowedClients==null||c.DisabledTargets==null||c.AllowedClients.Any(a=>!IPAddress.TryParse(a,out _)))
             throw new IOException("Invalid configuration");
-        NetworkPolicy.Validate(c);
+        if(validateNetwork)NetworkPolicy.Validate(c);
         return c;
     }
     public static void Save(Config c)

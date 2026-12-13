@@ -42,7 +42,7 @@ internal static class Program
                     return 0;
                 case "--configure":
                     if(args.Length<2)throw new ArgumentException("--configure <bind IP> [allowed client IPs...]");
-                    var old=Config.Load();
+                    var old=Config.Load(validateNetwork:false);
                     NetworkSettings.Apply(args[1],old.Port,old.AllowPublicNetwork,args.Skip(2));
                     return 0;
                 case "--configure-network":
@@ -156,6 +156,17 @@ internal sealed class WindowsService:ServiceBase
     protected override void OnStart(string[] args)
     {
         var config=Config.Load();
+        var bind=NetworkPolicy.Parse(config.BindAddress);
+        if(!IPAddress.IsLoopback(bind))
+        {
+            var deadline=DateTime.UtcNow.AddSeconds(45);
+            while(!NetworkPolicy.Interfaces().Any(i=>i.Address.Equals(bind)))
+            {
+                if(DateTime.UtcNow>=deadline)throw new IOException($"Selected local IP {bind} is not assigned. Reconfigure the network binding.");
+                RequestAdditionalTime(15000);
+                Thread.Sleep(1000);
+            }
+        }
         NetworkSettings.SyncFirewall(config);
         stop=new();
         worker=new TargetServer(config).Run(stop.Token);

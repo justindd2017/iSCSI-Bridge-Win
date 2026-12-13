@@ -27,7 +27,7 @@ Name: "{group}\Configure and list targets"; Filename: "powershell.exe"; Paramete
 [Run]
 Filename: "{sys}\icacls.exe"; Parameters: """{commonappdata}\IscsiTargets"" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F"; Flags: runhidden; StatusMsg: "Securing configuration..."
 Filename: "{app}\IscsiTargets.exe"; Parameters: "--init"; Flags: runhidden
-Filename: "{sys}\sc.exe"; Parameters: "create IscsiTargets binPath= ""\""{app}\IscsiTargets.exe\"""" start= auto DisplayName= ""iSCSI Targets Service"""; Flags: runhidden
+Filename: "{sys}\sc.exe"; Parameters: "create IscsiTargets binPath= ""\""{app}\IscsiTargets.exe\"""" start= delayed-auto DisplayName= ""iSCSI Targets Service"""; Flags: runhidden
 Filename: "{sys}\sc.exe"; Parameters: "description IscsiTargets ""Exports eligible local SCSI and SAS devices over iSCSI."""; Flags: runhidden
 Filename: "{sys}\sc.exe"; Parameters: "start IscsiTargets"; Flags: runhidden
 Filename: "{app}\Tray\IscsiTargetsTray.exe"; Description: "Start iSCSI Bridge tray"; Flags: postinstall nowait runasoriginaluser skipifsilent

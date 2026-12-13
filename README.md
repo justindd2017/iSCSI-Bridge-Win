@@ -10,7 +10,7 @@ Download an installer from the [Releases page](https://github.com/justindd2017/i
 
 The installer is self-contained; Visual Studio, .NET SDK and Inno Setup are not required on the target computer. The 0.1a baseline remains available on its [release page](https://github.com/justindd2017/iSCSI-Bridge-Win/releases/tag/0.1a). Local development builds are generated in dist; the local release script publishes new tagged releases.
 
-The installer creates the automatic LocalSystem service **IscsiTargets** (display name **iSCSI Targets Service**), starts it, and adds the Start menu shortcut **iSCSI Targets Service → Configure and list targets**. Default installation directory: C:\Program Files\IscsiTargets.
+The installer creates the delayed-automatic LocalSystem service **IscsiTargets** (display name **iSCSI Targets Service**), starts it, and adds the Start menu shortcut **iSCSI Targets Service → Configure and list targets**. Default installation directory: C:\Program Files\IscsiTargets.
 
 ### Upgrade or uninstall
 
@@ -65,7 +65,7 @@ The original physical device remains visible locally. **Do not mount or operate 
 
 ### Separate initiator computer
 
-Open the tray menu **Network and firewall settings** (administrator approval required). Select the specific active local interface/IP, enter the TCP port (3260 by default), and enter each authorized remote initiator IP. Apply after unmounting and disconnecting all iSCSI clients; the running service restarts to apply the configuration. The service listens on the selected IP and the corresponding IPv4/IPv6 loopback address. It does not listen on wildcard addresses. Configure a static IP or DHCP reservation; if the selected IP changes, select it again.
+Open the tray menu **Network and firewall settings** (administrator approval required). Select the specific active local interface/IP, enter the TCP port (3260 by default), and enter each authorized remote initiator IP. Apply after unmounting and disconnecting all iSCSI clients; the service starts or restarts to apply the configuration. At boot it allows up to 45 seconds for the selected IP to become available; it never falls back to a wildcard listener. The service listens on the selected IP and the corresponding IPv4/IPv6 loopback address (127.0.0.1 or ::1). It does not listen on wildcard addresses. Configure a static IP or DHCP reservation; if the selected IP changes, select it again.
 
 The application creates and maintains its own Windows Firewall inbound TCP allow rule, restricted to the service executable, selected local IP, configured port and exact authorized remote addresses. Domain and Private profiles are enabled by default; explicitly check the Public profile option for trusted isolated storage networks classified Public. It never disables the firewall, opens arbitrary ports, or modifies unrelated rules. A local-only or empty remote selection removes the managed rule. Uninstall removes it. Group Policy, other explicit block rules, or disabled local rule merging can still prevent remote connectivity. If a legacy wildcard address is configured, select a concrete local IP before restarting.
 

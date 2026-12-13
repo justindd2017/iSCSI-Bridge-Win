@@ -62,8 +62,8 @@ internal static class NetworkSettings
         {
             try{locked=mutex.WaitOne(TimeSpan.FromSeconds(5));}catch(AbandonedMutexException){locked=true;}
             if(!locked)throw new IOException("Another network configuration is in progress.");
-            var old=Config.Load();
-            var next=Config.Load();
+            var old=Config.Load(validateNetwork:false);
+            var next=Config.Load(validateNetwork:false);
             next.BindAddress=NetworkPolicy.Parse(bind).ToString();
             next.Port=port;next.AllowPublicNetwork=publicProfile;
             next.AllowedClients=clients.Select(a=>NetworkPolicy.Parse(a).ToString()).Distinct().ToArray();
@@ -85,11 +85,8 @@ internal static class NetworkSettings
                 // Save only after the old listener is stopped; never expose old settings under a new rule.
                 Config.Save(next);
                 SyncFirewall(next);
-                if(running)
-                {
-                    service.Start();
-                    service.WaitForStatus(ServiceControllerStatus.Running,TimeSpan.FromSeconds(45));
-                }
+                service.Start();
+                service.WaitForStatus(ServiceControllerStatus.Running,TimeSpan.FromSeconds(90));
             }
             catch(Exception primary)
             {
@@ -101,19 +98,24 @@ internal static class NetworkSettings
                         service.Stop();
                         service.WaitForStatus(ServiceControllerStatus.Stopped,TimeSpan.FromMinutes(5));
                     }
-                    Config.Save(old);SyncFirewall(old);
-                    if(running){service.Start();service.WaitForStatus(ServiceControllerStatus.Running,TimeSpan.FromSeconds(45));}
+                    Config.Save(old);
+                    if(running){SyncFirewall(old);service.Start();service.WaitForStatus(ServiceControllerStatus.Running,TimeSpan.FromSeconds(90));}
+                    else RemoveFirewall();
                 }
                 catch(Exception rollback){throw new IOException($"Network update failed: {primary.Message}. Rollback also failed: {rollback.Message}. Check service and config.json.",primary);}
                 throw new IOException("Network update failed; prior configuration restored: "+primary.Message,primary);
             }
             Console.WriteLine($"Saved listener {next.BindAddress}:{next.Port}; authorized initiators: {string.Join(", ",next.AllowedClients)}.");
-            Console.WriteLine(running?"Service restarted with scoped firewall rule.":"Service is stopped; settings will apply when started.");
+            Console.WriteLine(running?"Service restarted with updated network settings.":"Service started with updated network settings.");
             if(NetworkPolicy.RemoteScope(next).Length!=0)
             {
-                dynamic policy=Com("HNetCfg.FwPolicy2");
-                if((int)policy.LocalPolicyModifyState!=0)
-                    Console.WriteLine("WARNING: Group Policy or inbound-block policy may override this firewall rule.");
+                try
+                {
+                    dynamic policy=Com("HNetCfg.FwPolicy2");
+                    if((int)policy.LocalPolicyModifyState!=0)
+                        Console.WriteLine("WARNING: Group Policy or inbound-block policy may override this firewall rule.");
+                }
+                catch(Exception ex){Console.WriteLine("WARNING: Could not inspect effective firewall policy: "+ex.Message);}
             }
         }
         finally{if(locked)mutex.ReleaseMutex();}

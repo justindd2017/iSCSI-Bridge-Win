@@ -26,7 +26,7 @@ internal sealed class NetworkForm:Form
         LabelAt("TCP port",1);panel.Controls.Add(port,1,1);
         LabelAt("Authorized remote IPs\n(one per line)",2);panel.Controls.Add(clients,1,2);
         panel.Controls.Add(publicNetwork,1,3);
-        var hint=new Label{Text="Only listed client IPs are permitted. Loopback remains available. A scoped Windows Firewall rule is maintained automatically. Network changes restart a running service: unmount and disconnect all devices first.",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};
+        var hint=new Label{Text="Only listed client IPs are permitted. Loopback remains available. A scoped Windows Firewall rule is maintained automatically. Network changes start or restart the service: unmount and disconnect all devices first.",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};
         panel.Controls.Add(hint,0,4);panel.SetColumnSpan(hint,2);
         panel.Controls.Add(output,0,5);panel.SetColumnSpan(output,2);
         var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft};buttons.Controls.Add(apply);buttons.Controls.Add(reload);panel.Controls.Add(buttons,0,6);panel.SetColumnSpan(buttons,2);
@@ -72,7 +72,7 @@ internal sealed class NetworkForm:Form
             NetworkPolicy.Validate(proposed);
             if(!IPAddress.IsLoopback(choice.Address)&&addresses.Length==0)
                 throw new ArgumentException("Enter at least one authorized remote initiator IP, or select local-only.");
-            if(MessageBox.Show("Applying network settings restarts the service and disconnects all iSCSI clients. Confirm that all filesystems are unmounted and clients disconnected.","Apply network configuration",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            if(MessageBox.Show("Applying network settings starts or restarts the service and disconnects any iSCSI clients. Confirm that all filesystems are unmounted and clients disconnected.","Apply network configuration",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             busy=true;binding.Enabled=false;port.Enabled=false;reload.Enabled=false;UpdateControls();
             output.Text="Applying network settings and firewall; waiting for the service to drain...";
             string exe=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","IscsiTargets.exe"));
