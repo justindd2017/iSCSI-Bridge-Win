@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 1000 1000"
+     width="1000"
+     height="1000"
+     fill="none"
+     stroke="currentColor"
+     color="#2679B8"
+     stroke-width="42"
+     stroke-linecap="butt"
+     stroke-linejoin="miter">
+  <path d="M 702 313
+           L 500 111
+           L 298 313
+           L 500 515
+           L 682 333
+           L 500 333
+           A 40 40 0 0 1 500 293
+           L 702 293" />
+
+  <line x1="500" y1="515" x2="500" y2="646" />
+  <line x1="166" y1="646" x2="834" y2="646" />
+
+  <line x1="291" y1="646" x2="291" y2="750" />
+  <rect x="208" y="750" width="166" height="166" />
+
+  <line x1="709" y1="646" x2="709" y2="750" />
+  <rect x="626" y="750" width="166" height="166" />
+</svg>

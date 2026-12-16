@@ -1,6 +1,6 @@
 # iSCSI-Bridge-Win
 
-<img src="Assets/iSCSI-Bridge-Win.png" alt="iSCSI-Bridge-Win icon: tape cartridge, bridge and network" width="128" height="128" />
+<img src="Assets/iSCSI-Bridge-Win.png" alt="iSCSI-Bridge-Win icon: geometric bridge and two connected nodes" width="128" height="128" />
 
 A Windows 11 x64 service that exports physical SCSI/SAS devices over iSCSI, including LTO tape drives and medium changers. Uses native Windows SCSI pass-through rather than emulating a disk image.
 
